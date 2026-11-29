@@ -7,9 +7,9 @@ class XymonClientPreviewAT4332 < Formula
   # The latest published preview of Xymon 4.3.32, from
   # xymon-monitoring/xymon-experimental: main plus the pull requests left for
   # that release, not all reviewed yet. For testing, not production.
-  url "https://github.com/xymon-monitoring/xymon-experimental/releases/download/preview-4.3.32-5/xymon-4.3.32-preview5.tar.gz"
-  sha256 "39b985a0c4b0ecbee57b44ec8cc4bb3c210d05e1785174954a55504916900b44"
-  version "4.3.32-preview5"
+  url "https://github.com/xymon-monitoring/xymon-experimental/releases/download/preview-4.3.32-7/xymon-4.3.32-preview7.tar.gz"
+  sha256 "ccc463598a9d151705df09273c601c66976ebba31d7ea2e0f4b69b1e9ae4e2a5"
+  version "4.3.32-preview7"
 
   # Local analysis is a client-only choice: the client judges cpu, disk,
   # memory and the rest itself, against its own localclient.cfg, and sends
