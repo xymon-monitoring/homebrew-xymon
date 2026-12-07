@@ -20,7 +20,8 @@ class XymonServer < Formula
   # sides to be enforced in both install orders.
   conflicts_with "xymon-client", because: "both install overlapping client tools"
   conflicts_with "xymon-server-preview", "xymon-server-preview@4.3.32",
-                 "xymon-client-preview", "xymon-client-preview@4.3.32",
+                 "xymon-server-preview@4.3.34", "xymon-client-preview",
+                 "xymon-client-preview@4.3.32", "xymon-client-preview@4.3.34",
                  because: "they install the same tools and run the same services"
 
   # These runtime dirs ship empty; keep Homebrew's Cleaner from pruning them.
