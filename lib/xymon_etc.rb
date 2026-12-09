@@ -30,6 +30,14 @@ module XymonEtc
   # and drops the *.default a previous upgrade left for it. A file the user
   # edited differs from the copy and is left alone, as before. The copy is
   # taken after the path rewrite, as the kept file was.
+  #
+  # Not in a drop-in directory, though. Xymon reads every file of a *.d
+  # directory as configuration, whatever its name: lib/stackio.c skips
+  # dot-files and a few rpm and dpkg leftovers, and *.default is not one of
+  # them. A tasks.d/rotatelogs.cfg.default would be read after the
+  # rotatelogs.cfg the user edited and replace its task. So an edited file
+  # there gets no *.default beside it -- the new version is under .shipped,
+  # outside every *.d -- and one left by an earlier install is removed.
   def persist_etc(formula, keg_etc, dst_etc)
     shipped = dst_etc/".shipped"
     entries = keg_etc.find.reject { |p| p == keg_etc }
@@ -50,6 +58,11 @@ module XymonEtc
         end
         (shipped/rel).dirname.mkpath
         FileUtils.cp p, shipped/rel
+        if rel.dirname.each_filename.any? { |d| d.end_with?(".d") }
+          default = Pathname.new("#{kept}.default")
+          default.unlink if default.file?
+          next if kept.file? && !FileUtils.identical?(kept, p)
+        end
         kept.parent.install p
       end
     end
