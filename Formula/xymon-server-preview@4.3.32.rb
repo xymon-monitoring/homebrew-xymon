@@ -7,9 +7,9 @@ class XymonServerPreviewAT4332 < Formula
   # The latest published preview of Xymon 4.3.32, from
   # xymon-monitoring/xymon-experimental: main plus the pull requests left for
   # that release, not all reviewed yet. For testing, not production.
-  url "https://github.com/xymon-monitoring/xymon-experimental/releases/download/preview-4.3.32-9/xymon-4.3.32-preview9.tar.gz"
-  sha256 "76282686a120527e6cb717f45a9c9c2474a36f83f86f111974b7329633b29cc2"
-  version "4.3.32-preview9"
+  url "https://github.com/xymon-monitoring/xymon-experimental/releases/download/preview-4.3.32-10/xymon-4.3.32-preview10.tar.gz"
+  sha256 "84cf00ccc1b4c9077f7faf0e34005eb86727b3cec6b2493fdd9bc209c3e62f20"
+  version "4.3.32-preview10"
 
   depends_on "c-ares"
   depends_on "openssl@3"
