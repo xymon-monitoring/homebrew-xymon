@@ -7,18 +7,21 @@ class XymonServer < Formula
   url "https://github.com/xymon-monitoring/xymon/releases/download/rel-4.3.31/xymon-4.3.31.tar.gz"
   sha256 "09f297cf261634529b03b37a03816a9b501dc3757da2c9094e3791bfa544fa18"
   head "https://github.com/xymon-monitoring/xymon.git", branch: "main"
+  # 1: the server requires xymon-client instead of bundling a client of its own.
+  revision 1
 
   depends_on "c-ares"
   depends_on "openssl@3"
   depends_on "pcre2"
   depends_on "rrdtool"
   depends_on "fping"
+  # The server's own client, which tasks.cfg runs to monitor this host, is
+  # xymon-client: prefix/client is a link to it (below). One client on every
+  # Mac, with one configuration, etc/xymon-client, whichever role it has.
+  # A --HEAD server gets the stable client unless `brew install --HEAD
+  # xymon-client` came first.
+  depends_on "xymon-client"
 
-  # Both formulas install the same `xymond` client tools (see the matching
-  # declaration in xymon-client.rb). brew only checks the conflicts declared
-  # by the formula being installed, so the conflict must be declared on both
-  # sides to be enforced in both install orders.
-  conflicts_with "xymon-client", because: "both install overlapping client tools"
   conflicts_with "xymon-server-preview", "xymon-server-preview@4.3.32",
                  "xymon-server-preview@4.3.34", "xymon-client-preview",
                  "xymon-client-preview@4.3.32", "xymon-client-preview@4.3.34",
@@ -29,17 +32,11 @@ class XymonServer < Formula
   #     xymond's checkpoint), but the keg still needs the path to exist so the
   #     symlink has something to replace. Missing entirely, xymond_rrd dies
   #     every cycle ("Cannot bind to cache-control socket").
-  #   client/{tmp,logs} -- the bundled client (the [xymonclient] task in
-  #     tasks.cfg self-monitors the server host). Without client/tmp the client
-  #     can't write msg.localhost.txt, so the host reports no cpu/memory/disk.
-  #     Redirected to the var tree in post_install, with ext and local, like
-  #     server/tmp; the keg path has to exist for the symlink to replace.
   #   server/www/{html,notes,rep,snap,wml} -- xymongen logs "Cannot read links
   #     in directory .../www/notes" and skips host notes when they are missing.
   #     rep and snap are redirected to the var tree in post_install, like
   #     server/tmp; the keg path has to exist for the symlink to replace.
-  skip_clean "server/tmp", "client/tmp", "client/logs",
-             "server/www/html", "server/www/notes", "server/www/rep",
+  skip_clean "server/tmp", "server/www/html", "server/www/notes", "server/www/rep",
              "server/www/snap", "server/www/wml"
   # cgi-bin/cgi-secure hold cgiwrap hardlinked to every CGI name; keg
   # post-processing was observed dropping some of those hardlinks (e.g.
@@ -92,58 +89,23 @@ class XymonServer < Formula
     # beside the rest, and their one manual page, xymontools(1). xymon-rpm
     # ships them as xymon-tools. Server builds only, which this is.
     system "make", "install-tools", "PKGBUILD=1"
-    # `configure --server` lays the server out under prefix/server/ (with a
-    # matching client/ tree). Ensure the skip_clean'd runtime dirs exist in
-    # the staged keg (make install does not reliably create the empty ones).
-    [prefix/"server/tmp", prefix/"client/tmp", prefix/"client/logs"].each(&:mkpath)
-    # The drop-in directory xymonclient.cfg includes ("optional directory"),
-    # which 4.3.31's build does not create; a missing one is skipped
-    # silently. Not clientlaunch.d: the server never reads clientlaunch.cfg,
-    # its bundled client is a task in tasks.cfg, so extra tasks belong in
-    # tasks.d. Before persist_etc, which mirrors directories.
-    (prefix/"client/etc/xymonclient.d").mkpath
+    # `configure --server` lays the server out under prefix/server/, and a
+    # client of its own under prefix/client/. That client goes: the link to
+    # xymon-client takes its place, so tasks.cfg's [xymonclient] task, whose
+    # paths are @XYMONTOPDIR@/client/..., runs xymon-client, with its
+    # configuration, etc/xymon-client, and its state, var/xymon-client.
+    rm_r prefix/"client"
+    ln_s Formula["xymon-client"].opt_prefix, prefix/"client"
+    # Ensure the skip_clean'd runtime dirs exist in the staged keg (make
+    # install does not reliably create the empty ones).
+    (prefix/"server/tmp").mkpath
     %w[html notes rep snap wml].each { |d| (prefix/"server/www"/d).mkpath }
-
-    # Over the built clientupdate. The bundled client runs in server mode
-    # (tasks.cfg starts xymonclient.sh without --local), so when the
-    # server's client-local.cfg sets clientversion: for this host,
-    # xymonclient.sh execs `clientupdate --update=VERSION --reexec`, which
-    # fetches a tarball from the server and unpacks it over XYMONHOME: this
-    # keg. A Homebrew install is updated with brew, so the stand-in declines.
-    # xymonclient.sh also asks `--level` on every run for the installed
-    # version and falls back to `xymon --version` on an empty answer, which
-    # is what upstream's program prints when no version file exists; so the
-    # stand-in prints nothing there, and on --update says why nothing
-    # happened and exits 0, so the run that asked does not end in an error.
-    # Removing the program instead would log "No such file or directory" on
-    # every run. Its manual page stays: the web help links it, and the
-    # program says for itself why it declines.
-    (prefix/"client/bin/clientupdate").unlink
-    (prefix/"client/bin/clientupdate").write <<~SH
-      #!/bin/sh
-      # Stands in for Xymon's clientupdate: a Homebrew install is updated with
-      # brew, not by a tarball its server pushes.
-      case "${1:-}" in
-      --level)
-      	exit 0
-      	;;
-      --update=*)
-      	echo "clientupdate: not updating to ${1#--update=}: installed with Homebrew; run brew upgrade" >&2
-      	exit 0
-      	;;
-      *)
-      	echo "usage: clientupdate --level | --update=VERSION" >&2
-      	exit 2
-      	;;
-      esac
-    SH
-    chmod 0755, prefix/"client/bin/clientupdate"
 
     # Log rotation: nothing else does it, and launchd's .out/.err and the
     # Xymon logs grow without limit. lib/xymon-rotatelogs (copy, gzip,
     # truncate, keep five) goes beside the programs, and a task in tasks.d
     # runs it once a day over XYMONSERVERLOGS, where xymonserver.cfg sends
-    # every server log, the bundled client's included. In the keg's etc
+    # every server log, its client task's included. In the keg's etc
     # before persist_etc, so it is the admin's to edit: the size, the
     # count, the directories, or DISABLED. The script says why not newsyslog.
     cp Pathname(__FILE__).dirname.parent/"lib/xymon-rotatelogs", prefix/"server/bin/xymon-rotatelogs"
@@ -166,12 +128,6 @@ class XymonServer < Formula
     # formula from the keg's .brew copy, where the tap's lib/ is absent.
     require_relative "../lib/xymon_etc"
     XymonEtc.persist_etc(self, prefix/"server/etc", etc/"xymon")
-    # The bundled client's config the same way, into #{etc}/xymon/client:
-    # tasks.cfg hands it client/etc/xymonclient.cfg, and clientlaunch.cfg,
-    # localclient.cfg and xymonclient.d sit beside it. Under etc/xymon, not
-    # etc/xymon-client, which is the standalone formula's: a machine
-    # switched between the two roles must not have the one read the other's.
-    XymonEtc.persist_etc(self, prefix/"client/etc", etc/"xymon/client")
   end
 
   # Writable var-tree dirs are created here, not in `install`.
@@ -183,28 +139,9 @@ class XymonServer < Formula
   def post_install
     # Repair pass for existing installs: skip_clean keeps the runtime dirs
     # in a fresh keg, but `brew postinstall` should also restore them if
-    # they were lost on a live system. server/tmp and the bundled client's
-    # directories are handled below, where they are redirected out of the keg.
+    # they were lost on a live system. server/tmp is handled below, where it
+    # is redirected out of the keg.
     %w[html notes wml].each { |d| (prefix/"server/www"/d).mkpath }
-    # The bundled client's state, as xymon-client.rb keeps its own: ext (the
-    # admin's hook scripts), local, logs, and tmp with the last report and
-    # logfetch's position in each watched file, which a new keg would
-    # otherwise re-read from the start. Each becomes a symlink into
-    # #{var}/xymon/client; what is still inside a keg, this one's or an older
-    # version's, moves over first, and a file already there is kept.
-    state = var/"xymon"/"client"
-    %w[ext local logs tmp].each do |d|
-      keep = state/d
-      keep.mkpath
-      indir = prefix/"client"/d
-      prefix.parent.children.map { |keg| keg/"client"/d }.each do |old|
-        next unless old.directory? && !old.symlink?
-
-        old.children.each { |c| mv c, keep/c.basename unless (keep/c.basename).exist? }
-      end
-      rm_rf indir
-      ln_sf keep, indir
-    end
     # XYMONLOGDIR and the launchd service logs live in #{var}/log/xymon,
     # outside the keg; nothing in the keg creates it (same placement as the
     # client formula).
@@ -336,12 +273,26 @@ class XymonServer < Formula
         brew services start xymon-server
 
       Config lives in #{etc}/xymon (the keg's server/etc is a symlink to it),
-      and the bundled client's in #{etc}/xymon/client (client/etc likewise;
-      its ext/, local/, logs/ and tmp/ are symlinks into #{var}/xymon/client),
       so your edits survive reinstalls and upgrades. A file you never edited
       is replaced by the new upstream one; a file you edited keeps your version,
-      with the new upstream one written alongside as *.default. An edit made
-      inside an older keg's client/etc was not migrated: re-apply it there.
+      with the new upstream one written alongside as *.default.
+
+      This host is monitored by xymon-client, which this formula requires:
+      the server's service runs it from tasks.cfg, with its configuration in
+      #{etc}/xymon-client. Start only this service on a server, never
+      xymon-client's as well, or the host reports twice.
+      - Before Xymon 4.3.32, the server's client takes XYMSRV from
+        #{etc}/xymon-client/xymonclient.cfg: if it names another server,
+        this host's data goes there. Set it to 127.0.0.1.
+      - To turn this server back into a client, keep the client first:
+          brew install xymon-client
+          brew uninstall xymon-server
+        A plain `brew uninstall xymon-server` also removes the client,
+        installed as its dependency.
+      - Upgrading from a revision that bundled its own client: its config,
+        #{etc}/xymon/client, is no longer read. Carry what you changed there
+        over to #{etc}/xymon-client, then delete it and #{var}/xymon/client.
+
       The server extensions, server/ext, are a symlink into #{var}/xymon/ext:
       what you install there survives upgrades too.
       From Xymon 4.3.32, pidfiles and sockets are in #{var}/run/xymon
@@ -434,18 +385,14 @@ class XymonServer < Formula
     assert_predicate prefix/"cgi-bin/history.sh", :exist?
     assert_predicate prefix/"cgi-bin/eventlog.sh", :exist?
     assert_predicate prefix/"cgi-secure/useradm.sh", :exist?
-    # The bundled client's config must persist too: client/etc is a symlink
-    # into #{etc}/xymon/client, with the files and the drop-in directory
-    # behind it.
-    assert_predicate prefix/"client/etc", :symlink?
+    # The server's client is xymon-client, through the link tasks.cfg's
+    # [xymonclient] task goes by: what it runs and the configuration it
+    # reads are the client formula's. xymon-client's own test covers the rest.
+    assert_predicate prefix/"client", :symlink?
+    assert_equal Formula["xymon-client"].opt_prefix.realpath, (prefix/"client").realpath
+    assert_predicate prefix/"client/bin/xymonclient.sh", :executable?
     assert_predicate prefix/"client/etc/xymonclient.cfg", :file?
-    assert_predicate prefix/"client/etc/xymonclient.d", :directory?
-    # And its state, or a reinstall throws away the admin's hook scripts and
-    # logfetch's positions.
-    %w[ext local logs tmp].each do |d|
-      assert_predicate prefix/"client"/d, :symlink?
-      assert_predicate prefix/"client"/d, :directory?
-    end
+    assert_match "#{opt_prefix}/client/bin/xymonclient.sh", (prefix/"server/etc/tasks.cfg").read
     # Log rotation: the task is there, and the script rotates a log past
     # the size, keeps a copy, and leaves a small one alone.
     assert_predicate prefix/"server/etc/tasks.d/rotatelogs.cfg", :file?
@@ -464,20 +411,5 @@ class XymonServer < Formula
     assert_predicate man1/"xymontools.1", :exist?
     # One of them runs: without arguments xymonloadhosts prints its usage.
     assert_match "Usage:", shell_output("#{prefix}/server/bin/xymonloadhosts 2>&1", 1)
-    # The clientupdate stand-in, not the built program: --level prints
-    # nothing (xymonclient.sh then uses `xymon --version`), --update
-    # declines without touching anything and exits 0, so the client run
-    # that asked for it does not fail.
-    cu = prefix/"client/bin/clientupdate"
-    assert_equal "#!/bin/sh", File.open(cu, &:readline).chomp
-    assert_equal "", shell_output("#{cu} --level")
-    # In a directory of its own: brew seeds testpath with a .gitconfig.
-    home = testpath/"home"
-    home.mkpath
-    cd home do
-      out = shell_output("XYMONHOME=#{home} #{cu} --update=4.9.99 --reexec 2>&1")
-      assert_match "not updating to 4.9.99", out
-      assert_empty Dir.children(home)
-    end
   end
 end
