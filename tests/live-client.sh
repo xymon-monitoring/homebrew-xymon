@@ -4,11 +4,9 @@
 # test block checks the environment the service gets (#28, item 1); this
 # runs the service itself, exactly as the service block starts it, against
 # an installed xymon-server on the same machine, and reads the report back
-# out of xymond. The two formulae conflict, so the server is installed
-# first, started, and unlinked before the client is installed: Homebrew's
-# conflict check wants the linked-keg record and the opt link both, and
-# `brew unlink` removes only the first, so the server keeps the opt paths
-# its configuration was rewritten to.
+# out of xymond. The server requires the client, so both are installed;
+# the server's own client reports under localhost (see live-server.sh), so
+# it does not touch the host this test reads.
 #
 # The client is started through xymoncmd, as the service block does, so it
 # reports under `uname -n`; that name is registered in the server's

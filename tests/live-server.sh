@@ -5,7 +5,9 @@
 # daemons never spoke to each other: the standalone client's service never
 # collected anything for months that way (#28, item 1). This starts the
 # installed xymon-server the way its launchd service does, waits for its
-# bundled client to report, and reads the result back out of xymond.
+# client to report, and reads the result back out of xymond. That client is
+# xymon-client, which tasks.cfg reaches through the server keg's client/
+# link.
 #
 # The negative control comes first: the board is read before any client has
 # reported and must carry no client column, so a query that always returns
@@ -13,7 +15,7 @@
 #
 # No launchd needed: xymonlaunch --no-daemon stays in the foreground, under
 # the same arguments the formula's service block passes it, which is also
-# what makes the hostname below right. Started that way, the bundled client
+# what makes the hostname below right. Started that way, the server's client
 # reports under MACHINEDOTS as xymonserver.cfg has it, XYMONHOSTNAME at
 # build time, which the formula sets to localhost, the name shipped in
 # hosts.cfg. Started through xymoncmd instead it would report under
@@ -55,7 +57,7 @@ board_before=$(board "$host" || true)
 check "no client column for $host before the client reports (control)" \
 	"! echo '$board_before' | grep -qE '\\|(cpu|disk|memory|procs)\\|'"
 
-echo "== the bundled client reports into it =="
+echo "== its client reports into it =="
 # tasks.cfg runs the client at start and then every five minutes. The first
 # report can lose the race with the analysis worker, so after a while the
 # client is run once more by hand, as the task runs it: without --local and

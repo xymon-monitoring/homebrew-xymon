@@ -52,8 +52,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The formulae conflict, so build each in its own runner rather than
-        # installing them side by side.
+        # Most formulae conflict, so build each in its own runner rather than
+        # installing them side by side; a server brings its client in.
         include: ${{ fromJSON(needs.formulae.outputs.list) }}
     name: ${{ matrix.formula }} (${{ matrix.source }})
     steps:
@@ -73,8 +73,9 @@ jobs:
       - name: Trust this tap
         # Homebrew's Tap-Trust enforcement refuses to load formulae from a
         # third-party tap unless trusted. `brew install <formula>` auto-trusts
-        # only the named formula, but the formulas' `conflicts_with` makes brew
-        # load the sibling formula too, which is then refused. Trust the whole
+        # only the named formula, but the formulas' `conflicts_with` and the
+        # server's `depends_on` make brew load sibling formulae too, which are
+        # then refused. Trust the whole
         # (self-owned) tap so sibling loads work.
         run: brew trust "$TAP"
 
@@ -131,7 +132,7 @@ jobs:
 
   live:
     # Does the installed server monitor? Started as its launchd service starts
-    # it, the bundled client's report must come back out of xymond. One job per
+    # it, its client's report must come back out of xymond. One job per
     # source of xymon-server, not per formula: the client formula's own service
     # is checked by its test block, and the previews are copies of these two.
     runs-on: macos-latest
@@ -153,26 +154,42 @@ jobs:
           brew tap "${GITHUB_REPOSITORY/homebrew-/}" "$PWD"
           brew trust "${GITHUB_REPOSITORY/homebrew-/}"
 
-      - name: Install xymon-server from its ${{ matrix.source }}
+      - name: Install xymon-server from its ${{ matrix.source }}, which brings in xymon-client
+        # From head, the client first: the dependency alone would be the
+        # stable one.
         run: |
           case "${{ matrix.source }}" in
-            head) brew install --HEAD --build-from-source "$TAP/xymon-server" ;;
+            head) brew install --HEAD --build-from-source "$TAP/xymon-client"
+                  brew install --HEAD --build-from-source "$TAP/xymon-server" ;;
             *)    brew install --build-from-source "$TAP/xymon-server" ;;
           esac
 
-      - name: Run the server and read the bundled client's report back
+      - name: Run the server and read its client's report back
         # The script raises the SysV shared-memory sysctls xymond needs
         # (sudo, passwordless on the hosted runners) and says so if the
         # kernel refuses because a segment already exists.
         run: tests/live-server.sh "$(brew --prefix xymon-server)"
 
+      - name: Demote the server as its caveats say, and keep the client
+        # `brew uninstall` removes a dependency nothing needs any more, so the
+        # caveats have `brew install xymon-client` run first. From the
+        # tarball, the client came in as a dependency: the control is that it
+        # is not installed on request until that command.
+        run: |
+          on_request() { brew info --json=v2 "$TAP/xymon-client" | jq -r '.formulae[0].installed[0].installed_on_request'; }
+          if [ "${{ matrix.source }}" = tarball ]; then
+            test "$(on_request)" = false
+          fi
+          brew install "$TAP/xymon-client"
+          test "$(on_request)" = true
+          brew uninstall xymon-server
+          brew list xymon-client >/dev/null
+          echo "demotion kept xymon-client"
+
   live-client:
-    # Does the standalone client's service collect and deliver? The two
-    # formulae conflict, so the server is installed and unlinked first: the
-    # conflict check wants the linked-keg record and the opt link both, and
-    # unlinking removes only the first, so the server keeps the opt paths its
-    # configuration points at and runs on. tests/live-client.sh starts both
-    # as their service blocks do.
+    # Does the standalone client's service collect and deliver? It reports to
+    # a server on the same runner: xymon-server brings xymon-client in, and
+    # tests/live-client.sh starts both as their service blocks do.
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:
@@ -190,15 +207,14 @@ jobs:
           brew tap "${GITHUB_REPOSITORY/homebrew-/}" "$PWD"
           brew trust "${GITHUB_REPOSITORY/homebrew-/}"
 
-      - name: Install xymon-server, unlinked, then xymon-client, from their ${{ matrix.source }}
+      - name: Install xymon-client, then xymon-server, from their ${{ matrix.source }}
         run: |
           case "${{ matrix.source }}" in
             head) opt=--HEAD ;;
             *)    opt= ;;
           esac
-          brew install $opt --build-from-source "$TAP/xymon-server"
-          brew unlink xymon-server
           brew install $opt --build-from-source "$TAP/xymon-client"
+          brew install $opt --build-from-source "$TAP/xymon-server"
 
       - name: Run both services and read the client's report back
         run: tests/live-client.sh "$(brew --prefix xymon-server)" "$(brew --prefix xymon-client)"
