@@ -20,11 +20,11 @@ class XymonClientPreview < Formula
   depends_on "openssl@3"
   depends_on "pcre2" if build.with? "local-analysis"
 
-  # The client and server install the same `xymond` deobfuscation tools; they
-  # conflict if both are linked. Install the client keg-only or unlink the other.
-  conflicts_with "xymon-client", "xymon-server", "xymon-server-preview",
-                 "xymon-server-preview@4.3.32", "xymon-server-preview@4.3.34",
-                 "xymon-client-preview@4.3.32", "xymon-client-preview@4.3.34",
+  # The server formula requires this one: on a server it is the server's own
+  # client, run from tasks.cfg.
+  conflicts_with "xymon-client", "xymon-server", "xymon-server-preview@4.3.32",
+                 "xymon-server-preview@4.3.34", "xymon-client-preview@4.3.32",
+                 "xymon-client-preview@4.3.34",
                  because: "they install the same tools and run the same services"
 
   # ext/, logs/ and tmp/ ship empty; keep Homebrew's Cleaner from pruning them
@@ -186,6 +186,10 @@ class XymonClientPreview < Formula
       Xymon client installed under #{opt_prefix}.
       Set XYMSRV (the server address) in #{etc}/xymon-client-preview/xymonclient.cfg, then:
         brew services start xymon-client-preview
+
+      On a Mac that is also a Xymon server, the server formula requires this
+      one and its service runs this client: start the server's service only,
+      not this one, or the host reports twice.
 
       Config lives in #{etc}/xymon-client-preview (the keg's etc/ is a symlink to it),
       so your edits survive reinstalls and upgrades. A file you never edited

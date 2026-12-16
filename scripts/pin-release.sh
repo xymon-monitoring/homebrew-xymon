@@ -39,6 +39,10 @@ for role in server client; do
 	' "Formula/xymon-$role.rb"
 	grep -q "^  url \"$url\"\$" "Formula/xymon-$role.rb" || { echo "xymon-$role.rb: url line not replaced" >&2; exit 1; }
 	grep -q "^  sha256 \"$sha256\"\$" "Formula/xymon-$role.rb" || { echo "xymon-$role.rb: sha256 line not replaced" >&2; exit 1; }
+	# A new version starts at revision 0: the revision line goes, with the
+	# comment lines that say what it was for.
+	ruby -i -e 's = ARGF.read; print s.sub(/^(?:  #.*\n)*  revision \d+\n/, "")' "Formula/xymon-$role.rb"
+	! grep -q '^  revision ' "Formula/xymon-$role.rb" || { echo "xymon-$role.rb: revision line not removed" >&2; exit 1; }
 done
 
 # The previews: the released milestone drops out of the plan, and the
