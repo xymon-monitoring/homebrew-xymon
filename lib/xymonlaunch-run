@@ -1,0 +1,86 @@
+#!/bin/sh
+#
+# Role dispatcher for the one Xymon service of a Mac, which is the client
+# formula's: the client is installed on every Mac, and a server adds the
+# server formula, whose presence says to run the server role. As
+# xymon-rpm's xymonlaunch-run, which this follows: one service, so a Mac
+# that is a server cannot also run a second, client, service and report
+# twice, and there is nothing to guard.
+#
+# Usage: xymonlaunch-run CLIENTHOME SERVERTOP LOGDIR
+#   CLIENTHOME  the client formula's opt prefix
+#   SERVERTOP   the server formula's opt prefix, there only while it is
+#               installed
+#   LOGDIR      where xymonlaunch writes its own log
+# The formula's service block passes all three; nothing here knows a
+# formula's name, so the preview formulae run the same file.
+#
+# Either role stays in the foreground (--no-daemon) and replaces this
+# shell, so launchd supervises xymonlaunch itself.
+
+C=${1:?client home}
+T=${2:?server top}
+L=${3:?log directory}
+S=$T/server
+
+# The marker is the server formula's opt link, which brew makes at install
+# and removes at uninstall. With it there, a server that cannot run is a
+# broken installation: fail loudly rather than fall back to the client
+# role, which would look healthy while the monitoring is down.
+if [ -e "$T" ] || [ -L "$T" ]; then
+	if [ ! -x "$S/bin/xymond" ] || [ ! -x "$S/bin/xymonlaunch" ]; then
+		echo "xymonlaunch-run: server role selected but $S/bin is incomplete" >&2
+		exit 1
+	fi
+	# Not through xymoncmd: xymonserver.cfg has every path the server's
+	# tasks need, and MACHINEDOTS as hosts.cfg names this host. tasks.cfg
+	# has the task that runs the server's own client, through $T/client.
+	cd "$S" || exit 1
+	exec "$S/bin/xymonlaunch" --no-daemon \
+		--config="$S/etc/tasks.cfg" --env="$S/etc/xymonserver.cfg" \
+		--log="$L/xymonlaunch.log"
+fi
+
+# The client role. Through xymoncmd: every path in clientlaunch.cfg and
+# xymonclient.cfg is built on XYMONCLIENTHOME, which has no default and
+# which xymonlaunch --env does not set. xymoncmd derives it from its --env
+# path by cutting the file name and the trailing /etc off it, so that path
+# is the opt one, and it sets MACHINEDOTS and SERVEROSTYPE as well. The
+# same --env twice: xymoncmd's is where the home comes from, xymonlaunch's
+# is what it loads for its tasks.
+env=$C/etc/xymonclient.cfg
+cd "$C" || exit 1
+
+# It waits until its Xymon server answers, so the first report after a boot
+# is not lost to a network that is still coming up. Waiting for the server
+# itself, not for a route, covers a link that is down and a name that needs
+# DNS. It gives up after XYMONCLIENT_WAIT seconds (default 90, 0 for none;
+# from the environment, or set in xymonclient.cfg) and starts anyway:
+# reports are sent again every run. Not with XYMSRV="0.0.0.0", which sends
+# to every server in XYMSERVERS.
+#
+# xymoncmd expands $-variables in the arguments it is given, so it only
+# reads the two settings and runs one ping here; the loop stays in this
+# shell. Each ping is capped by --timeout, connect included; the deadline is
+# the clock's, not a count of rounds.
+wait=${XYMONCLIENT_WAIT:-$("$C/bin/xymoncmd" --env="$env" /usr/bin/printenv XYMONCLIENT_WAIT 2>/dev/null)}
+case "$wait" in ''|*[!0-9]*) wait=90 ;; esac
+srv=$("$C/bin/xymoncmd" --env="$env" /usr/bin/printenv XYMSRV 2>/dev/null)
+case "$wait:$srv" in
+0:*|*:|*:0.0.0.0) ;;
+*)
+	end=$(( $(date +%s) + wait ))
+	until "$C/bin/xymoncmd" --env="$env" "$C/bin/xymon" --timeout=5 "$srv" ping >/dev/null 2>&1; do
+		if [ "$(date +%s)" -ge "$end" ]; then
+			echo "xymonlaunch-run: $srv did not answer in ${wait}s; starting anyway" >&2
+			break
+		fi
+		sleep 2
+	done
+	;;
+esac
+
+exec "$C/bin/xymoncmd" --env="$env" \
+	"$C/bin/xymonlaunch" --no-daemon \
+	--config="$C/etc/clientlaunch.cfg" --env="$env" \
+	--log="$L/clientlaunch.log"

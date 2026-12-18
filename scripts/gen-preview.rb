@@ -19,9 +19,10 @@
 #
 # Every Xymon formula of the tap conflicts with every other, except a server
 # and the client it requires: xymon-server-preview@4.3.32 depends on
-# xymon-client-preview@4.3.32, as xymon-server on xymon-client. brew checks
-# only the side being installed, so the normal formulae's preview conflicts
-# line is rewritten here too.
+# xymon-client-preview@4.3.32, as xymon-server on xymon-client, and that
+# client's service runs that server: its opt link is what the service
+# looks for. brew checks only the side being installed, so the normal
+# formulae's preview conflicts line is rewritten here too.
 #
 #   gen-preview.rb --check   regenerate with the plan the preview formulae
 #                            carry now, and fail if that changes them (a
@@ -82,6 +83,8 @@ def preview_of(role, milestone, version, url, sha256, all)
   if milestone
     s.gsub!(/(brew (?:services \w+|install|uninstall) xymon-(?:server|client)-preview)(?![@\w-])/, "\\1@#{milestone}")
     s.gsub!(/((?:depends_on |Formula\[)"xymon-client-preview)"/, "\\1@#{milestone}\"")
+    # The server whose presence makes the client's service run it.
+    s.gsub!(%r{(opt/xymon-server-preview)(?=")}, "\\1@#{milestone}")
   end
   partner = name.sub(/xymon-(server|client)/) { "xymon-#{Regexp.last_match(1) == "server" ? "client" : "server"}" }
   s.sub!("@@CONFLICTS@@\n", conflicts(all - [name, partner]))

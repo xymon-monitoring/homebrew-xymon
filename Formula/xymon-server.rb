@@ -7,7 +7,8 @@ class XymonServer < Formula
   url "https://github.com/xymon-monitoring/xymon/releases/download/rel-4.3.31/xymon-4.3.31.tar.gz"
   sha256 "09f297cf261634529b03b37a03816a9b501dc3757da2c9094e3791bfa544fa18"
   head "https://github.com/xymon-monitoring/xymon.git", branch: "main"
-  # 1: the server requires xymon-client instead of bundling a client of its own.
+  # 1: the server requires xymon-client instead of bundling a client of its
+  # own, and runs under xymon-client's service instead of one of its own.
   revision 1
 
   depends_on "c-ares"
@@ -17,7 +18,9 @@ class XymonServer < Formula
   depends_on "fping"
   # The server's own client, which tasks.cfg runs to monitor this host, is
   # xymon-client: prefix/client is a link to it (below). One client on every
-  # Mac, with one configuration, etc/xymon-client, whichever role it has.
+  # Mac, with one configuration, etc/xymon-client, whichever role it has,
+  # and one service, xymon-client's, which runs this server while this
+  # formula is installed (lib/xymonlaunch-run).
   # A --HEAD server gets the stable client unless `brew install --HEAD
   # xymon-client` came first.
   depends_on "xymon-client"
@@ -249,28 +252,29 @@ class XymonServer < Formula
     quiet_system httpd, "-k", "graceful" if httpd.exist?
   end
 
-  # Run the server under launchd: `brew services start xymon-server`.
-  # xymonlaunch --no-daemon stays in the foreground so launchd supervises it.
-  # NOTE: a server install nests everything under <prefix>/server/, so the
-  # binaries and config live in server/bin and server/etc (not prefix/bin|etc).
-  # (Build is CI-verified; the running service still wants a real macOS check.)
-  service do
-    run [opt_prefix/"server/bin/xymonlaunch", "--no-daemon",
-         "--config=#{opt_prefix}/server/etc/tasks.cfg",
-         "--env=#{opt_prefix}/server/etc/xymonserver.cfg",
-         "--log=#{var}/log/xymon/xymonlaunch.log"]
-    keep_alive true
-    working_dir "#{opt_prefix}/server"
-    log_path "#{var}/log/xymon/xymonlaunch.out"
-    error_log_path "#{var}/log/xymon/xymonlaunch.err"
-  end
+  # No service block: the one service of a Mac is xymon-client's. Its
+  # xymonlaunch-run finds this formula's opt link and runs
+  # server/bin/xymonlaunch --no-daemon with server/etc/tasks.cfg and
+  # xymonserver.cfg, in the foreground, so launchd supervises it. With a
+  # service here as well, a server could run both and report twice.
 
   def caveats
     <<~EOS
       Xymon server installed under #{opt_prefix}/server.
       Build-only: it does NOT create a xymon user or web-server config. Edit the
       monitored-host list (#{opt_prefix}/server/etc/hosts.cfg) and runtime paths, then:
-        brew services start xymon-server
+        brew services start xymon-client
+      or, where the client's service runs already:
+        brew services restart xymon-client
+
+      That is the one Xymon service of a Mac, the client formula's: while this
+      formula is installed it runs the server, and this formula has no service
+      of its own, so a server cannot report twice.
+      - Upgrading from a revision that had a service of its own: stop it, then
+        start the one service.
+          brew services stop xymon-server
+          brew services start xymon-client
+        Until the old one is stopped, the new one cannot run: port 1984 is taken.
 
       Config lives in #{etc}/xymon (the keg's server/etc is a symlink to it),
       so your edits survive reinstalls and upgrades. A file you never edited
@@ -278,15 +282,16 @@ class XymonServer < Formula
       with the new upstream one written alongside as *.default.
 
       This host is monitored by xymon-client, which this formula requires:
-      the server's service runs it from tasks.cfg, with its configuration in
-      #{etc}/xymon-client. Start only this service on a server, never
-      xymon-client's as well, or the host reports twice.
+      the server runs it from tasks.cfg, with its configuration in
+      #{etc}/xymon-client.
       - Before Xymon 4.3.32, the server's client takes XYMSRV from
         #{etc}/xymon-client/xymonclient.cfg: if it names another server,
         this host's data goes there. Set it to 127.0.0.1.
-      - To turn this server back into a client, keep the client first:
+      - To turn this server back into a client, keep the client first, and
+        restart the service, which then runs the client alone:
           brew install xymon-client
           brew uninstall xymon-server
+          brew services restart xymon-client
         A plain `brew uninstall xymon-server` also removes the client,
         installed as its dependency.
       - Upgrading from a revision that bundled its own client: its config,
@@ -304,7 +309,7 @@ class XymonServer < Formula
         #{opt_prefix}/server/bin/xymon 127.0.0.1 "ping"
 
       After a `brew reinstall`/upgrade, restart the service:
-        brew services restart xymon-server
+        brew services restart xymon-client
       CGIs are served from the versioned keg, so a running web server keeps
       using the old path until reloaded. post_install graceful-reloads Homebrew
       httpd automatically; if you use a different web server, reload it yourself.
