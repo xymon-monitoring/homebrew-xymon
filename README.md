@@ -89,10 +89,13 @@ reached from the keg through symlinks, the logs are written there directly:
 
 All under `$(brew --prefix)`. A config file you edited keeps your version at an
 upgrade, with the new upstream one beside it as `*.default`; one you never
-edited is replaced. The logs are rotated once a day by a Xymon task
-(`tasks.d/rotatelogs.cfg` on the server, `clientlaunch.d/rotatelogs.cfg` on the
-client): past 10 MiB a log is copied, gzipped and truncated, and five copies
-are kept.
+edited is replaced. Not in a drop-in directory (`tasks.d`, `hosts.d`, ...):
+Xymon reads every file there, a `*.default` or a `*.bak` included, so an
+edited file gets none beside it, and a backup of one belongs outside it.
+
+The logs are rotated once a day by a Xymon task (`tasks.d/rotatelogs.cfg` on
+the server, `clientlaunch.d/rotatelogs.cfg` on the client): past 10 MiB a log
+is copied, gzipped and truncated, and five copies are kept.
 
 The formulae create no `xymon` system user and touch no web server. The
 client sends its raw data for the server to analyse, as any Xymon client; with
@@ -152,6 +155,10 @@ installed server as its service does and reads the bundled client's report
 back out of xymond, and `tests/live-client.sh` starts the installed client's
 service against that server, on one machine, and reads its report back the
 same way.
+
+`tests/persist-etc.rb` checks, without building anything, what the config
+helper leaves in `etc` across an upgrade: an edited file kept, with its
+`*.default` at the top level and without one in a drop-in directory.
 
 ## Build the latest commit, or a branch
 

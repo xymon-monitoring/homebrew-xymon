@@ -117,6 +117,18 @@ jobs:
       - name: Run the test block again on the replaced keg
         run: brew test "$TAP/${{ matrix.formula }}"
 
+  # The helper both formulae persist their config with, on two fake kegs: no
+  # build, so it answers in seconds and names the helper when it is the
+  # helper that broke. `brew ruby`, since the helper installs through
+  # Homebrew's Pathname.
+  persist-etc:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: What persist_etc leaves across an upgrade
+        run: brew ruby tests/persist-etc.rb
+
   live:
     # Does the installed server monitor? Started as its launchd service starts
     # it, the bundled client's report must come back out of xymond. One job per
