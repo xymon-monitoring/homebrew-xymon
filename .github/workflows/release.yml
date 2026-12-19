@@ -69,9 +69,9 @@ jobs:
 
       - name: Build both from the tarball, test them, and run them
         # `brew tap NAME PATH` clones PATH, so the commit above, not the tree.
-        # The two formulae conflict: the server first, with its live test;
-        # unlinked, the client beside it, with the client's, which needs the
-        # server installed (tests/live-client.sh).
+        # The server first, which brings the client in, with its live test;
+        # then the client, installed on request, with the client's, which
+        # needs the server installed (tests/live-client.sh).
         if: steps.find.outputs.version != ''
         run: |
           TAP=${GITHUB_REPOSITORY/homebrew-/}

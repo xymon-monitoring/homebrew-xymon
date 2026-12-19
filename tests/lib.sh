@@ -1,8 +1,9 @@
 # Shared by tests/live-*.sh: the checks, the wait, and the installed server
-# started and stopped the way its launchd service runs it. bash 3.2.
+# started and stopped the way the one launchd service runs it. bash 3.2.
 #
-# Callers set S (the server's server/ directory) before start_server, and
-# fail=0 before the first check; cleanup is theirs to trap.
+# Callers set P (the server formula's opt prefix), S (its server/ directory)
+# and C (the client formula's opt prefix) before start_server, and fail=0
+# before the first check; cleanup is theirs to trap.
 
 check() {
 	if eval "$2" >/dev/null 2>&1; then
@@ -49,18 +50,19 @@ need_shm() {
 	[ "$fail" = 0 ] || exit 1
 }
 
-# As the formula's service block starts it: xymonlaunch --no-daemon in the
-# foreground, with the keg's tasks.cfg and xymonserver.cfg. $1 is where its
-# own log goes. Sets launch_pid.
+# As the service block of the client formula starts it: xymonlaunch-run,
+# which finds the server formula installed and becomes its xymonlaunch, in
+# the foreground, with the keg's tasks.cfg and xymonserver.cfg. $1 is the
+# directory its own log, xymonlaunch.log, goes to. Sets launch_pid.
 start_server() {
 	echo "== the server comes up =="
 	check "nothing listens on 1984 before it starts" \
 		"! $S/bin/xymon 127.0.0.1 ping"
-	"$S/bin/xymonlaunch" --no-daemon \
-		--config="$S/etc/tasks.cfg" --env="$S/etc/xymonserver.cfg" \
-		--log="$1" &
+	"$C/bin/xymonlaunch-run" "$C" "$P" "$1" &
 	launch_pid=$!
 	check "xymonlaunch stayed in the foreground" "kill -0 $launch_pid"
+	check "the service took the server role: it runs the server's xymonlaunch" \
+		"wait_for 10 \"pgrep -f '^$S/bin/xymonlaunch --no-daemon'\""
 	check "xymond answers a ping on 1984" \
 		"wait_for 30 \"$S/bin/xymon 127.0.0.1 ping | grep -q '^xymond '\""
 	check "xymond did not fail on shared memory" \

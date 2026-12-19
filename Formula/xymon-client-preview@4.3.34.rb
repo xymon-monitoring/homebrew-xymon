@@ -20,11 +20,11 @@ class XymonClientPreviewAT4334 < Formula
   depends_on "openssl@3"
   depends_on "pcre2" if build.with? "local-analysis"
 
-  # The client and server install the same `xymond` deobfuscation tools; they
-  # conflict if both are linked. Install the client keg-only or unlink the other.
+  # The server formula requires this one: on a server it is the server's own
+  # client, run from tasks.cfg, and this formula's service runs the server.
   conflicts_with "xymon-client", "xymon-server", "xymon-server-preview",
-                 "xymon-server-preview@4.3.32", "xymon-server-preview@4.3.34",
-                 "xymon-client-preview", "xymon-client-preview@4.3.32",
+                 "xymon-server-preview@4.3.32", "xymon-client-preview",
+                 "xymon-client-preview@4.3.32",
                  because: "they install the same tools and run the same services"
 
   # ext/, logs/ and tmp/ ship empty; keep Homebrew's Cleaner from pruning them
@@ -103,6 +103,10 @@ class XymonClientPreviewAT4334 < Formula
     # full path. In the keg's etc before persist_etc, so it is the admin's.
     cp Pathname(__FILE__).dirname.parent/"lib/xymon-rotatelogs", prefix/"bin/xymon-rotatelogs"
     chmod 0755, prefix/"bin/xymon-rotatelogs"
+    # The service's program: it runs the server where the server formula is
+    # installed and this client otherwise. The script says how it chooses.
+    cp Pathname(__FILE__).dirname.parent/"lib/xymonlaunch-run", prefix/"bin/xymonlaunch-run"
+    chmod 0755, prefix/"bin/xymonlaunch-run"
     (prefix/"etc/clientlaunch.d/rotatelogs.cfg").write <<~EOS
       # Rotates the logs once a day: see xymon-rotatelogs for what it keeps.
       # Change the size (-s BYTES), the count (-k N) or the directories here,
@@ -155,30 +159,21 @@ class XymonClientPreviewAT4334 < Formula
     (var/"log/xymon-preview").mkpath
   end
 
-  # Run the client under launchd: `brew services start xymon-client-preview@4.3.34`.
-  # Through xymoncmd, not xymonlaunch directly: every path in
-  # clientlaunch.cfg and xymonclient.cfg is built on XYMONCLIENTHOME, which
-  # has no default and which xymonlaunch --env does not set. Started bare,
-  # the [client] task's ENVFILE and CMD expand to /etc/xymonclient.cfg and
-  # /bin/xymonclient.sh and the client never collects anything. xymoncmd
-  # derives XYMONCLIENTHOME from its --env path by cutting the file name and
-  # the trailing /etc off it, so that path is the keg's opt one: the persisted
-  # #{etc}/xymon-client-preview/xymonclient.cfg ends in /xymon-client-preview and would leave
-  # it unset (opt_prefix/etc is the symlink to it, so the file read is the
-  # same). It also sets MACHINEDOTS and SERVEROSTYPE, then execs xymonlaunch,
-  # so launchd still supervises xymonlaunch itself. --no-daemon keeps it in
-  # the foreground. The same --env twice: xymoncmd's is where the home comes
-  # from, xymonlaunch's is what it loads for its tasks.
+  # The one Xymon service of a Mac: `brew services start xymon-client-preview@4.3.34`,
+  # whichever role it has. launchd runs xymonlaunch-run, which runs the
+  # server's xymonlaunch while the server formula is installed (its opt link
+  # is the marker) and this client's otherwise, in the foreground, so launchd
+  # supervises xymonlaunch itself. The server formula has no service of its
+  # own: with one service a server cannot report twice, as xymon-rpm's one
+  # unit. xymonlaunch-run says how each role is started, and why the client
+  # one first waits for its server.
   service do
-    run [opt_prefix/"bin/xymoncmd", "--env=#{opt_prefix}/etc/xymonclient.cfg",
-         opt_prefix/"bin/xymonlaunch", "--no-daemon",
-         "--config=#{opt_prefix}/etc/clientlaunch.cfg",
-         "--env=#{opt_prefix}/etc/xymonclient.cfg",
-         "--log=#{var}/log/xymon-preview/clientlaunch.log"]
+    run [opt_prefix/"bin/xymonlaunch-run", opt_prefix,
+         HOMEBREW_PREFIX/"opt/xymon-server-preview@4.3.34", var/"log/xymon-preview"]
     keep_alive true
     working_dir opt_prefix
-    log_path "#{var}/log/xymon-preview/clientlaunch.out"
-    error_log_path "#{var}/log/xymon-preview/clientlaunch.err"
+    log_path "#{var}/log/xymon-preview/xymonlaunch.out"
+    error_log_path "#{var}/log/xymon-preview/xymonlaunch.err"
   end
 
   def caveats
@@ -186,6 +181,16 @@ class XymonClientPreviewAT4334 < Formula
       Xymon client installed under #{opt_prefix}.
       Set XYMSRV (the server address) in #{etc}/xymon-client-preview/xymonclient.cfg, then:
         brew services start xymon-client-preview@4.3.34
+
+      This is the one Xymon service of a Mac. Where xymon-server-preview is installed
+      too, it runs the server, which runs this client from tasks.cfg; the server
+      formula has no service of its own. After installing or uninstalling
+      xymon-server-preview, restart it, and it takes the other role:
+        brew services restart xymon-client-preview@4.3.34
+
+      As a client, the service first waits until XYMSRV answers, so the report
+      after a boot is not lost, and starts anyway after 90 seconds. Another
+      limit, or 0 for no wait: XYMONCLIENT_WAIT="N" in xymonclient.cfg.
 
       Config lives in #{etc}/xymon-client-preview (the keg's etc/ is a symlink to it),
       so your edits survive reinstalls and upgrades. A file you never edited
@@ -225,6 +230,12 @@ class XymonClientPreviewAT4334 < Formula
     # A client-only build lays out under the prefix root (bin/, etc/, ...);
     # prefix/client only exists in the *server* layout.
     assert_predicate prefix/"bin/xymonlaunch", :exist?
+    # The service's program. With a server formula's directory there but no
+    # server in it, it refuses rather than run the client in its place.
+    assert_predicate prefix/"bin/xymonlaunch-run", :executable?
+    (testpath/"server-top").mkpath
+    out = shell_output("#{prefix}/bin/xymonlaunch-run #{opt_prefix} #{testpath}/server-top #{testpath} 2>&1", 1)
+    assert_match "server role selected but", out
     # etc/ must BE a symlink into #{etc}/xymon-client-preview (made at install time):
     # an existence check alone would also pass on a real, unwired etc/ dir.
     assert_predicate prefix/"etc", :symlink?
@@ -273,7 +284,7 @@ class XymonClientPreviewAT4334 < Formula
       assert_match "not updating to 4.9.99", out
       assert_empty Dir.children(home)
     end
-    # The service's environment, as the service block builds it: xymoncmd
+    # The client role's environment, as xymonlaunch-run builds it: xymoncmd
     # with the keg's opt --env path must set XYMONCLIENTHOME to the keg,
     # or the client tasks point at /etc and /bin and collect nothing. The
     # hostname and OS type come with it; xymonclient.sh needs both.

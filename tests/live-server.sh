@@ -4,16 +4,20 @@
 # build, install and pass their test blocks, and would stay green if the
 # daemons never spoke to each other: the standalone client's service never
 # collected anything for months that way (#28, item 1). This starts the
-# installed xymon-server the way its launchd service does, waits for its
-# bundled client to report, and reads the result back out of xymond.
+# installed xymon-server the way the one launchd service does, through
+# xymon-client's xymonlaunch-run, which must take the server role; waits for its
+# client to report, and reads the result back out of xymond. That client is
+# xymon-client, which tasks.cfg reaches through the server keg's client/
+# link.
 #
 # The negative control comes first: the board is read before any client has
 # reported and must carry no client column, so a query that always returns
 # something cannot pass the rest.
 #
-# No launchd needed: xymonlaunch --no-daemon stays in the foreground, under
-# the same arguments the formula's service block passes it, which is also
-# what makes the hostname below right. Started that way, the bundled client
+# No launchd needed: xymonlaunch-run is started with the arguments the
+# client formula's service block passes it and becomes xymonlaunch
+# --no-daemon, in the foreground, which is also what makes the hostname
+# below right. Started that way, the server's client
 # reports under MACHINEDOTS as xymonserver.cfg has it, XYMONHOSTNAME at
 # build time, which the formula sets to localhost, the name shipped in
 # hosts.cfg. Started through xymoncmd instead it would report under
@@ -21,13 +25,15 @@
 # report and analyse nothing, silently: that is what xymon-rpm's first live
 # run found. The name is asserted, not assumed: the board is read for it.
 #
-# Usage: tests/live-server.sh [PREFIX]   PREFIX defaults to the installed keg.
+# Usage: tests/live-server.sh [PREFIX [CLIENT_PREFIX]]
+#   the two formulae's opt prefixes; they default to the installed kegs.
 # bash 3.2, as macOS ships it. tests/live-client.sh is the standalone
 # client's counterpart.
 
 set -u
 
 P=${1:-$(brew --prefix xymon-server)}
+C=${2:-$(brew --prefix xymon-client)}
 S=$P/server
 host=localhost
 log=${TMPDIR:-/tmp}/xymon-live.$$
@@ -46,7 +52,7 @@ cleanup() {
 trap cleanup EXIT
 
 need_shm
-start_server "$log/xymonlaunch.log"
+start_server "$log"
 
 # THE NEGATIVE CONTROL. If these columns exist before any client has run,
 # every assertion below is meaningless. The whole board is not required to
@@ -55,7 +61,7 @@ board_before=$(board "$host" || true)
 check "no client column for $host before the client reports (control)" \
 	"! echo '$board_before' | grep -qE '\\|(cpu|disk|memory|procs)\\|'"
 
-echo "== the bundled client reports into it =="
+echo "== its client reports into it =="
 # tasks.cfg runs the client at start and then every five minutes. The first
 # report can lose the race with the analysis worker, so after a while the
 # client is run once more by hand, as the task runs it: without --local and
