@@ -94,10 +94,23 @@ if [ -n "$rundir" ]; then
 		"kill -0 \$(cat '$rundir/xymond.pid')"
 fi
 
+# The address Xymon builds for its own pages, as its programs resolve it
+# from this install's xymonserver.cfg: on the port of Homebrew's Apache,
+# where the caveats have the pages served. Without the port it is port 80,
+# and the links in an alert and the graph requests are refused. Read from
+# the environment xymoncmd hands its command, not by naming the variable in
+# the command: 4.3.31's xymoncmd expands a $NAME in its arguments before it
+# reads the file, from the built-in defaults.
+echo "== the address of its own pages =="
+weburl=$("$S/bin/xymoncmd" --env="$S/etc/xymonserver.cfg" /usr/bin/env 2>/dev/null |
+	sed -n 's/^XYMONWEBHOSTURL=//p')
+check "XYMONWEBHOSTURL is http://localhost:8080/xymon (is $weburl)" \
+	"test '$weburl' = 'http://localhost:8080/xymon'"
+
 # Deliberately not asserted: conn. It comes from xymonnet through fping,
 # which on macOS needs root for its ICMP socket, so it says what the
-# runner's privileges are, not what the formula does. The web pages: they
-# need an HTTP server the formula leaves to the admin.
+# runner's privileges are, not what the formula does. The web pages themselves:
+# they need an HTTP server the formula leaves to the admin.
 
 if [ "$fail" = 0 ]; then echo "live server test passed"; else echo "live server test FAILED"; fi
 exit "$fail"

@@ -92,6 +92,16 @@ class XymonServerPreviewAT4334 < Formula
     # beside the rest, and their one manual page, xymontools(1). xymon-rpm
     # ships them as xymon-tools. Server builds only, which this is.
     system "make", "install-tools", "PKGBUILD=1"
+    # The port in the address Xymon gives its own pages: the links in an
+    # alert, the graphs a CGI or a tool fetches. Xymon ships XYMONWEBHOST
+    # without one, which is port 80, while the web server the caveats set
+    # up, Homebrew's Apache, listens on 8080: every such address was refused.
+    # In the shipped file, before persist_etc: an xymonserver.cfg the admin
+    # edited is kept, and the caveats tell them. inreplace fails the build
+    # if the line is no longer as Xymon ships it today.
+    inreplace prefix/"server/etc/xymonserver.cfg",
+              'XYMONWEBHOST="http://$XYMONSERVERWWWNAME"',
+              'XYMONWEBHOST="http://$XYMONSERVERWWWNAME:8080"'
     # `configure --server` lays the server out under prefix/server/, and a
     # client of its own under prefix/client/. That client goes: the link to
     # xymon-client-preview takes its place, so tasks.cfg's [xymonclient] task, whose
@@ -330,6 +340,14 @@ class XymonServerPreviewAT4334 < Formula
       then open  http://localhost:8080/xymon/
       (8080 is Homebrew Apache's default; port 80 is privileged - to use it,
        set 'Listen 80' in httpd.conf and run 'sudo brew services start httpd'.)
+      Xymon builds the address of its own pages, for the links in an alert
+      and the graphs, from XYMONWEBHOST in xymonserver.cfg, which this
+      formula ships with that port:
+        XYMONWEBHOST="http://$XYMONSERVERWWWNAME:8080"
+      - Serving Xymon on another port, or on 80: change or drop the ":8080"
+        there, then restart the service.
+      - An xymonserver.cfg you edited is kept as it was: if its XYMONWEBHOST
+        has no port and your web server listens on 8080, add ":8080".
 
       The secure pages (acknowledge, enable/disable, the critical-systems editor,
       user admin, password change) sit behind HTTP authentication against
@@ -384,6 +402,9 @@ class XymonServerPreviewAT4334 < Formula
     assert_predicate var/"run/xymon-preview", :directory?
     shipped = (etc/"xymon-preview/.shipped/xymonserver.cfg").read
     assert_includes shipped, "XYMONRUNDIR=\"#{var}/run/xymon-preview\"" if shipped.include?("XYMONRUNDIR=")
+    # The address of Xymon's own pages carries the port of the web server
+    # the caveats set up.
+    assert_includes shipped, 'XYMONWEBHOST="http://$XYMONSERVERWWWNAME:8080"'
     # The cgiwrap hard links keg post-processing was observed dropping.
     # post_install restores any that are missing, so these must be there
     # after an upgrade as well as a fresh install.
