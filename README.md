@@ -5,12 +5,13 @@ a **server** formula and a **client** formula.
 
 ## Quick start
 
-**1. Install** one of the two; they conflict, so it is one per machine (the
-server monitors itself with a bundled client):
+**1. Install** the client on every Mac, and the server on the one that
+collects; the server requires the client, which monitors the server's own
+host:
 
 ```sh
 brew tap xymon-monitoring/xymon
-brew install xymon-monitoring/xymon/xymon-server   # server
+brew install xymon-monitoring/xymon/xymon-server   # server; brings in xymon-client
 brew install xymon-monitoring/xymon/xymon-client   # client only
 ```
 
@@ -26,8 +27,22 @@ $EDITOR "$(brew --prefix)/etc/xymon-client/xymonclient.cfg"   # client: XYMSRV, 
 launchd, so it starts at every login and is restarted if it dies:
 
 ```sh
-brew services start xymon-server      # or: xymon-client
+brew services start xymon-client      # on a server and on a client alike
 ```
+
+One service on every Mac, the client formula's. While `xymon-server` is
+installed it runs the server, which runs the client for its own host;
+otherwise it runs the client alone. The server formula has no service of its
+own, so a server cannot report twice. This is the layout of
+[xymon-rpm](https://github.com/xymon-monitoring/xymon-rpm/blob/main/docs/deployment-strategies.md),
+with one difference: Homebrew runs nothing of a formula's when another is
+installed or removed, so the role changes at the next restart of the
+service, which is yours to do (below).
+
+As a client, the service first waits until its server (`XYMSRV`) answers, so
+the report after a boot is not lost to a network still coming up, and starts
+anyway after 90 seconds. `XYMONCLIENT_WAIT="N"` in `xymonclient.cfg` sets
+another limit, `0` none.
 
 A headless Mac that must monitor with nobody logged in needs either automatic
 login (System Settings → Users & Groups) or `sudo brew services start`, which
@@ -40,31 +55,69 @@ sysctls xymond needs, and how to create the password file the secure pages
 require.
 
 ```sh
-brew services info xymon-server       # running?
-brew services restart xymon-server
-brew services stop xymon-server       # stop, and drop the auto-start
-brew services run xymon-server        # run now only, no auto-start
+brew services info xymon-client       # running?
+brew services restart xymon-client
+brew services stop xymon-client       # stop, and drop the auto-start
+brew services run xymon-client        # run now only, no auto-start
 ```
 
 **4. Upgrade.** The service keeps running the old binaries until restarted:
 
 ```sh
 brew upgrade xymon-monitoring/xymon/xymon-server
-brew services restart xymon-server
+brew services restart xymon-client
 ```
+
+**To turn a server back into a client**, keep the client first: it came in as
+the server's dependency, and `brew uninstall` removes a dependency nothing
+needs any more.
+
+```sh
+brew install xymon-client
+brew uninstall xymon-server
+brew services restart xymon-client    # the service now runs the client alone
+```
+
+**To turn a client into a server**, the other way round:
+
+```sh
+brew install xymon-monitoring/xymon/xymon-server
+brew services restart xymon-client    # the service now runs the server
+```
+
+**From a revision that bundled its own client** (before revision 1 of
+`xymon-server`), `brew upgrade` brings in `xymon-client`. The bundled client's
+config, `etc/xymon/client`, is no longer read: carry what you changed there
+over to `etc/xymon-client`, then delete it and `var/xymon/client`. If the
+upgrade fails, `brew uninstall xymon-server` and install it again; config and
+data are kept.
+
+**From a revision whose server had a service of its own** (the same revision
+1), stop that service and start the one service; until the old one is
+stopped the new one cannot run, port 1984 being taken:
+
+```sh
+brew services stop xymon-server
+brew services start xymon-client
+```
+
+The service's own output is now in `var/log/xymon/xymonlaunch.out` and
+`.err` on a client too, where it was `clientlaunch.out` and `.err`.
 
 **5. Uninstall** keeps your config and data for a later reinstall:
 
 ```sh
-brew services stop xymon-server       # or: xymon-client
-brew uninstall xymon-server
+brew services stop xymon-client
+brew uninstall xymon-server           # takes xymon-client with it, unless installed on its own
 ```
 
 For a complete removal, also:
 
 ```sh
-rm -rf "$(brew --prefix)/etc/xymon"        # config  (client: etc/xymon-client)
-rm -rf "$(brew --prefix)/var/xymon"        # data    (client: var/xymon-client)
+rm -rf "$(brew --prefix)/etc/xymon"        # server config
+rm -rf "$(brew --prefix)/etc/xymon-client" # client config
+rm -rf "$(brew --prefix)/var/xymon"        # server data
+rm -rf "$(brew --prefix)/var/xymon-client" # client state
 rm -rf "$(brew --prefix)/var/log/xymon"    # logs
 rm -rf "$(brew --prefix)/var/run/xymon"    # pidfiles and sockets (server, from Xymon 4.3.32)
 brew untap xymon-monitoring/xymon
@@ -80,10 +133,10 @@ reached from the keg through symlinks, the logs are written there directly:
 
 | | server | client |
 |---|---|---|
-| config | `etc/xymon` (`etc/xymon/client` for the bundled client) | `etc/xymon-client` |
+| config | `etc/xymon`, and the client's `etc/xymon-client` | `etc/xymon-client` |
 | data: RRDs, history, xymond's checkpoint | `var/xymon` | |
 | the server extensions, `server/ext` | `var/xymon/ext` | |
-| the client's `ext`, `local`, `logs`, `tmp` | `var/xymon/client` | `var/xymon-client` |
+| the client's `ext`, `local`, `logs`, `tmp` | `var/xymon-client` | `var/xymon-client` |
 | logs | `var/log/xymon` | `var/log/xymon` |
 | pidfiles and sockets, from Xymon 4.3.32 | `var/run/xymon` | |
 
@@ -110,7 +163,7 @@ Not all of them are reviewed yet: for testing, not production.
 
 ```sh
 brew install xymon-monitoring/xymon/xymon-server-preview   # or: xymon-client-preview
-brew services start xymon-server-preview
+brew services start xymon-client-preview
 ```
 
 - They follow the next release on their own: a new preview of it, then the
@@ -126,7 +179,8 @@ brew services start xymon-server-preview
   `var/run/xymon-preview`),
   shared by every preview formula: a normal install's are left alone, and
   moving between milestones keeps your settings. Every Xymon formula of the
-  tap conflicts with every other, so uninstall one to install another.
+  tap conflicts with every other, except a server and the client it
+  requires, so uninstall one to install another.
 - Found a problem, or that it works? Say so on the pull request it is about,
   naming the preview (the page footers show it, e.g. `4.3.32-preview3`).
 
@@ -151,10 +205,13 @@ On every push and a weekly cron, on `macos-latest`: each normal formula from
 its release tarball and from `--HEAD`, and each preview formula from its
 tarball, are built, installed and their `test` blocks run, on a fresh install
 and again after the keg is replaced. Then `tests/live-server.sh` starts the
-installed server as its service does and reads the bundled client's report
-back out of xymond, and `tests/live-client.sh` starts the installed client's
-service against that server, on one machine, and reads its report back the
-same way.
+one service's program, which must take the server role, and reads the
+server's client's report back out of xymond; the server is then demoted as
+above, and the checks are that the client stays and that the program now
+takes the client role. `tests/live-client.sh` runs the client role against
+that server, on one machine, and reads its report back the same way, after
+checking that the role waits for a server that does not answer and starts at
+its limit.
 
 `tests/persist-etc.rb` checks, without building anything, what the config
 helper leaves in `etc` across an upgrade: an edited file kept, with its
@@ -185,10 +242,10 @@ then stop the service, clear the cached clone, which is keyed by formula and
 not by repository, and rebuild:
 
 ```sh
-brew services stop xymon-server
+brew services stop xymon-client
 rm -rf "$(brew --cache)"/*xymon-server*
 brew reinstall xymon-monitoring/xymon/xymon-server
-brew services start xymon-server
+brew services start xymon-client
 ```
 
 When done, restore the formula and rebuild the same way:
