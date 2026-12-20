@@ -269,7 +269,15 @@ class XymonServerPreviewAT4332 < Formula
   # service here as well, a server could run both and report twice.
 
   def caveats
-    <<~EOS
+    preview_left_caveat(etc/"xymon-preview", var/"xymon-preview", <<~WHAT) + <<~EOS
+      - hosts.cfg, alerts.cfg, analysis.cfg and the other files you edited,
+        and what you put in the *.d directories, xymonserver.d among them;
+      - xymonpasswd and xymongroups, the web users: without xymonpasswd the
+        secure pages fail, and an extension that takes its users from it
+        has none;
+      - your extensions and what they keep: ext/ under the data directory,
+        and their own files and tokens beside it.
+    WHAT
       Xymon server installed under #{opt_prefix}/server.
       Build-only: it does NOT create a xymon user or web-server config. Edit the
       monitored-host list (#{opt_prefix}/server/etc/hosts.cfg) and runtime paths, then:
@@ -380,6 +388,36 @@ class XymonServerPreviewAT4332 < Formula
     EOS
   end
 
+  # What a preview formula left behind, for the caveats, or nothing. The
+  # previews keep directories of their own, named as this formula's with
+  # "-preview" added, so that one cannot damage a production install; the
+  # other side of that is that moving from a preview to this formula starts
+  # from fresh directories, and without a word the web users, the hosts and
+  # every local setting stay where they were. Nothing is copied for the
+  # admin: the files there name the preview's paths, and monitoring data
+  # cannot be merged into an install that has its own. In a preview
+  # formula, generated from this one, the names looked for end in
+  # "-preview-preview" and never exist.
+  def preview_left_caveat(own_etc, own_var, what)
+    left = [own_etc, own_var].map { |d| Pathname.new("#{d}-preview") }.select(&:directory?)
+    return "" if left.empty?
+
+    <<~EOS
+      A preview formula was installed here before. What was set up under it
+      is still in its directories, which this formula does not read:
+        #{left.join("\n  ")}
+      Nothing was copied. What to carry over by hand, with the service
+      stopped, into #{own_etc} and #{own_var}:
+      #{what.chomp}
+      A file copied whole still names the preview's paths ("-preview"): put
+      your changes into the new file, or correct the paths. The monitoring
+      data is not in this list: it is not safe to merge into an install that
+      has its own. Once nothing there is needed, delete those directories,
+      and this notice goes.
+
+    EOS
+  end
+
   test do
     assert_predicate prefix/"server/bin/xymond", :exist?
     # server/etc must BE a symlink into #{etc}/xymon-preview (made at install time):
@@ -437,5 +475,14 @@ class XymonServerPreviewAT4332 < Formula
     assert_predicate man1/"xymontools.1", :exist?
     # One of them runs: without arguments xymonloadhosts prints its usage.
     assert_match "Usage:", shell_output("#{prefix}/server/bin/xymonloadhosts 2>&1", 1)
+    # What a preview left is named in the caveats while its directory is
+    # there, with what to carry over, and not otherwise.
+    own = testpath/"own"
+    assert_empty preview_left_caveat(own/"etc", own/"var", "- this\n")
+    (testpath/"own/var-preview").mkpath
+    left = preview_left_caveat(own/"etc", own/"var", "- this\n")
+    assert_match "does not read:\n  #{own}/var-preview\nNothing was copied.", left
+    assert_match "into #{own}/etc and #{own}/var:\n- this\nA file copied whole", left
+    refute_match "#{own}/etc-preview", left
   end
 end
