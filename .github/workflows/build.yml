@@ -114,7 +114,9 @@ jobs:
         # path, not as a regression test for that bug.
         # And of what the keg keeps in the var tree: a file written through
         # the keg's ext, as an admin's extension is, has to be there after,
-        # and on a server a host's note written through www/notes.
+        # and on a server a host's note written through www/notes. And of the
+        # server's name: the one its xymonserver.cfg has is the one the next
+        # install builds with, here a name the admin gave it.
         run: |
           P=$(brew --prefix "${{ matrix.formula }}")
           ext=$P/server/ext; [ -d "$ext" ] || ext=$P/ext
@@ -124,6 +126,8 @@ jobs:
           if [ -d "$P/server" ]; then
             test -L "$notes"
             echo mine > "$notes/the-admins-note.html"
+            cfg=$P/server/etc
+            sed -i '' 's/^XYMONSERVERHOSTNAME="[^"]*"/XYMONSERVERHOSTNAME="the-admins-name"/' "$cfg/xymonserver.cfg"
           fi
           brew reinstall --build-from-source "$TAP/${{ matrix.formula }}"
           brew cleanup "${{ matrix.formula }}"
@@ -136,6 +140,10 @@ jobs:
             test "$(cat "$notes/the-admins-note.html")" = mine
             rm "$notes/the-admins-note.html"
             echo "the note in www/notes outlived the keg"
+            grep -q '^XYMONSERVERHOSTNAME="the-admins-name"' "$cfg/xymonserver.cfg"
+            grep -q '^XYMONSERVERHOSTNAME="the-admins-name"' "$cfg/.shipped/xymonserver.cfg"
+            grep -qE '^127\.0\.0\.1[[:space:]]+the-admins-name[[:space:]]' "$cfg/.shipped/hosts.cfg"
+            echo "the server's name outlived the keg"
           fi
 
       - name: Run the test block again on the replaced keg
@@ -192,7 +200,9 @@ jobs:
         # The script raises the SysV shared-memory sysctls xymond needs
         # (sudo, passwordless on the hosted runners) and says so if the
         # kernel refuses because a segment already exists.
-        run: tests/live-server.sh "$(brew --prefix xymon-server)" "$(brew --prefix xymon-client)"
+        # XYMON_NEW_INSTALL: the runner had no Xymon, so the server must be
+        # named as the runner is.
+        run: XYMON_NEW_INSTALL=1 tests/live-server.sh "$(brew --prefix xymon-server)" "$(brew --prefix xymon-client)"
 
       - name: The caveats name what a preview formula left behind
         # The formula's test block checks the notice on directories of its

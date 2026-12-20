@@ -73,7 +73,20 @@ class XymonServerPreviewAT4334 < Formula
     # in XYMONLOGDIR, among the logs. 4.3.31 has no such setting and ignores
     # this: its pidfiles stay in the log directory.
     ENV["XYMONRUNDIR"]       = "#{var}/run/xymon-preview"
-    ENV["XYMONHOSTNAME"]     = "localhost"
+    # The name this server goes by, which configure writes to
+    # xymonserver.cfg, as XYMONSERVERHOSTNAME and XYMONSERVERWWWNAME, and to
+    # hosts.cfg, as the one host it ships. The Mac's own name, as xymon-rpm
+    # gives a new server its machine's: built as "localhost", every link in
+    # an alert named localhost, which opens on this Mac alone. Taken once:
+    # an install that is there keeps the name its xymonserver.cfg has,
+    # "localhost" for one from before this, because its hosts.cfg, which the
+    # admin edited and which is kept, lists the server under that name, and
+    # under another the server's own client reports for a host xymond does
+    # not know, and nothing is analysed. That also holds the name still
+    # when the Mac's changes, as a .local name does.
+    kept_cfg = etc/"xymon-preview/xymonserver.cfg"
+    kept_name = kept_cfg.read[/^XYMONSERVERHOSTNAME="([^"]+)"/, 1] if kept_cfg.file?
+    ENV["XYMONHOSTNAME"]     = kept_name || Utils.safe_popen_read("uname", "-n").chomp
     ENV["XYMONHOSTIP"]       = "127.0.0.1"
     ENV["MANROOT"]           = man.to_s
 
@@ -295,6 +308,13 @@ class XymonServerPreviewAT4334 < Formula
       then open  http://localhost:8080/xymon/
       (8080 is Homebrew Apache's default; port 80 is privileged - to use it,
        set 'Listen 80' in httpd.conf and run 'sudo brew services start httpd'.)
+      A new install names the server as this Mac is named (uname -n): in
+      xymonserver.cfg, XYMONSERVERHOSTNAME, the host it monitors itself as,
+      listed under that name in hosts.cfg, and XYMONSERVERWWWNAME, the name
+      in the links of an alert. Later installs keep the name that is there.
+      - An install from before this is named "localhost", and its alert
+        links open on this Mac alone: set XYMONSERVERWWWNAME to the name or
+        address other machines reach this Mac by, then restart the service.
       Xymon builds the address of its own pages, for the links in an alert
       and the graphs, from XYMONWEBHOST in xymonserver.cfg, which this
       formula ships with that port:
@@ -398,6 +418,12 @@ class XymonServerPreviewAT4334 < Formula
     # The address of Xymon's own pages carries the port of the web server
     # the caveats set up.
     assert_includes shipped, 'XYMONWEBHOST="http://$XYMONSERVERWWWNAME:8080"'
+    # One name for the server, the host hosts.cfg ships: under two, its own
+    # client reports for a host xymond does not know.
+    name = shipped[/^XYMONSERVERHOSTNAME="([^"]+)"/, 1]
+    refute_nil name
+    assert_includes shipped, "XYMONSERVERWWWNAME=\"#{name}\""
+    assert_match(/^127\.0\.0\.1\s+#{Regexp.escape(name)}\s/, (etc/"xymon-preview/.shipped/hosts.cfg").read)
     # The cgiwrap hard links a parallel make was observed dropping. The
     # install restores any that are missing, so these must be there after
     # an upgrade as well as a fresh install.

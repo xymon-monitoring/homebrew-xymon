@@ -19,11 +19,13 @@
 # --no-daemon, in the foreground, which is also what makes the hostname
 # below right. Started that way, the server's client
 # reports under MACHINEDOTS as xymonserver.cfg has it, XYMONHOSTNAME at
-# build time, which the formula sets to localhost, the name shipped in
-# hosts.cfg. Started through xymoncmd instead it would report under
-# `uname -n`, which hosts.cfg does not know, and xymond would store the
-# report and analyse nothing, silently: that is what xymon-rpm's first live
-# run found. The name is asserted, not assumed: the board is read for it.
+# build time, the name shipped in hosts.cfg: the formula sets it to
+# `uname -n` on a new install and to the name already there on a later one,
+# so it is read from xymonserver.cfg here. Under a name hosts.cfg does not
+# know, xymond would store the report and analyse nothing, silently: that
+# is what xymon-rpm's first live run found. The name is asserted, not
+# assumed: the board is read for it. XYMON_NEW_INSTALL=1, which CI sets,
+# also requires the name to be this machine's.
 #
 # Usage: tests/live-server.sh [PREFIX [CLIENT_PREFIX]]
 #   the two formulae's opt prefixes; they default to the installed kegs.
@@ -35,7 +37,7 @@ set -u
 P=${1:-$(brew --prefix xymon-server)}
 C=${2:-$(brew --prefix xymon-client)}
 S=$P/server
-host=localhost
+host=$(sed -n 's/^XYMONSERVERHOSTNAME="\([^"]*\)".*/\1/p' "$S/etc/xymonserver.cfg")
 log=${TMPDIR:-/tmp}/xymon-live.$$
 mkdir -p "$log"
 fail=0
@@ -50,6 +52,14 @@ cleanup() {
 	rm -rf "$log"
 }
 trap cleanup EXIT
+
+echo "== the server has one name =="
+check "xymonserver.cfg names the server (XYMONSERVERHOSTNAME is '$host')" "test -n '$host'"
+if [ "${XYMON_NEW_INSTALL:-}" = 1 ]; then
+	check "a new install names it as this machine, $(uname -n)" "test '$host' = '$(uname -n)'"
+fi
+check "hosts.cfg lists it" \
+	"grep -qE '^127\\.0\\.0\\.1[[:space:]]+$(printf '%s' "$host" | sed 's/[.]/\\./g')[[:space:]]' $S/etc/hosts.cfg"
 
 need_shm
 start_server "$log"
@@ -104,8 +114,8 @@ fi
 echo "== the address of its own pages =="
 weburl=$("$S/bin/xymoncmd" --env="$S/etc/xymonserver.cfg" /usr/bin/env 2>/dev/null |
 	sed -n 's/^XYMONWEBHOSTURL=//p')
-check "XYMONWEBHOSTURL is http://localhost:8080/xymon (is $weburl)" \
-	"test '$weburl' = 'http://localhost:8080/xymon'"
+check "XYMONWEBHOSTURL is http://$host:8080/xymon (is $weburl)" \
+	"test '$weburl' = 'http://$host:8080/xymon'"
 
 # Deliberately not asserted: conn. It comes from xymonnet through fping,
 # which on macOS needs root for its ICMP socket, so it says what the
