@@ -16,6 +16,9 @@ class XymonServerPreviewAT4332 < Formula
   depends_on "pcre2"
   depends_on "rrdtool"
   depends_on "fping"
+  # For xymonnet's ldap:// and ldaps:// tests, which query a directory
+  # server; without it only its port can be tested. As xymon-rpm builds.
+  depends_on "openldap"
   # The server's own client, which tasks.cfg runs to monitor this host, is
   # xymon-client-preview: prefix/client is a link to it (below). One client on every
   # Mac, with one configuration, etc/xymon-client-preview, whichever role it has,
@@ -58,7 +61,12 @@ class XymonServerPreviewAT4332 < Formula
     ENV["USEXYMONPING"]      = "n"
     ENV["USERFPING"]         = "#{Formula["fping"].opt_bin}/fping"
     ENV["ENABLESSL"]         = "y"
-    ENV["ENABLELDAP"]        = "n"
+    # Homebrew's openldap, named: configure looks in a list of directories
+    # that has the two default prefixes only, and where it finds no LDAP
+    # library it builds without, silently. The test block reads the result.
+    ENV["ENABLELDAP"]        = "y"
+    ENV["USERLDAPINC"]       = Formula["openldap"].opt_include.to_s
+    ENV["USERLDAPLIB"]       = Formula["openldap"].opt_lib.to_s
     ENV["XYMONUSER"]         = ENV["USER"]
     ENV["XYMONTOPDIR"]       = prefix.to_s
     ENV["XYMONHOSTURL"]      = "/xymon"
@@ -408,6 +416,8 @@ class XymonServerPreviewAT4332 < Formula
       assert_predicate prefix/"server/www"/d, :directory?
     end
     assert_predicate prefix/"server/etc/xymonserver.cfg", :exist?
+    # xymonnet was built with an LDAP library: it names it only then.
+    assert_match "LDAP library", shell_output("#{prefix}/server/bin/xymonnet --version")
     # The runtime directory: made at install, and the one this
     # install's xymonserver.cfg names where the build has the setting
     # (4.3.31 has none). Read from the copy of what was shipped, since a
