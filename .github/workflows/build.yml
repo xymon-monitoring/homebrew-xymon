@@ -113,18 +113,30 @@ jobs:
         # upstream revisions did - so it is here as coverage of the replace
         # path, not as a regression test for that bug.
         # And of what the keg keeps in the var tree: a file written through
-        # the keg's ext, as an admin's extension is, has to be there after.
+        # the keg's ext, as an admin's extension is, has to be there after,
+        # and on a server a host's note written through www/notes.
         run: |
           P=$(brew --prefix "${{ matrix.formula }}")
           ext=$P/server/ext; [ -d "$ext" ] || ext=$P/ext
           test -L "$ext"
           echo mine > "$ext/the-admins-own"
+          notes=$P/server/www/notes
+          if [ -d "$P/server" ]; then
+            test -L "$notes"
+            echo mine > "$notes/the-admins-note.html"
+          fi
           brew reinstall --build-from-source "$TAP/${{ matrix.formula }}"
           brew cleanup "${{ matrix.formula }}"
           test -L "$ext"
           test "$(cat "$ext/the-admins-own")" = mine
           rm "$ext/the-admins-own"
           echo "the file in ext outlived the keg"
+          if [ -d "$P/server" ]; then
+            test -L "$notes"
+            test "$(cat "$notes/the-admins-note.html")" = mine
+            rm "$notes/the-admins-note.html"
+            echo "the note in www/notes outlived the keg"
+          fi
 
       - name: Run the test block again on the replaced keg
         run: brew test "$TAP/${{ matrix.formula }}"

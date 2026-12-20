@@ -136,6 +136,7 @@ reached from the keg through symlinks, the logs are written there directly:
 | config | `etc/xymon`, and the client's `etc/xymon-client` | `etc/xymon-client` |
 | data: RRDs, history, xymond's checkpoint | `var/xymon` | |
 | the server extensions, `server/ext` | `var/xymon/ext` | |
+| host notes and reports: `server/www/notes`, `html`, `rep`, `snap`, `periodic` | `var/xymon/www` | |
 | the client's `ext`, `local`, `logs`, `tmp` | `var/xymon-client` | `var/xymon-client` |
 | logs | `var/log/xymon` | `var/log/xymon` |
 | pidfiles and sockets, from Xymon 4.3.32 | `var/run/xymon` | |

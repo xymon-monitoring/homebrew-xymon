@@ -37,7 +37,7 @@ class XymonServerPreview < Formula
   #     every cycle ("Cannot bind to cache-control socket").
   #   server/www/{html,notes,rep,snap,wml} -- xymongen logs "Cannot read links
   #     in directory .../www/notes" and skips host notes when they are missing.
-  #     rep and snap are redirected to the var tree the same way, like
+  #     All but wml are redirected to the var tree the same way, like
   #     server/tmp; the keg path has to exist for the symlink to replace.
   skip_clean "server/tmp", "server/www/html", "server/www/notes", "server/www/rep",
              "server/www/snap", "server/www/wml"
@@ -170,7 +170,16 @@ class XymonServerPreview < Formula
     # The generated reports: www/rep (report.cgi), www/snap (snapshot.cgi)
     # and www/periodic (xymonreports.sh, the periodic-* tasks) are written
     # under XYMONWWWDIR, and inside the keg every install threw them away.
-    %w[rep snap periodic].each { |d| XymonEtc.keep_in_var(prefix/"server/www"/d, xymonvar/"www"/d) }
+    # And what is kept under it for good: www/notes, the notes an admin
+    # writes for a host, by hand or through the storenotes task, and
+    # www/html, where the storestatus task keeps each status as a page.
+    # Inside the keg, every install emptied them. What is written again
+    # every run stays there: xymongen's pages, and www/wml, its WAP cards,
+    # which Xymon drops after 4.3.31; and so do Xymon's own gifs, help and
+    # menu.
+    %w[rep snap periodic notes html].each do |d|
+      XymonEtc.keep_in_var(prefix/"server/www"/d, xymonvar/"www"/d)
+    end
 
     # Each name in cgi-bin/cgi-secure is a hard link to server/bin/cgiwrap.
     # install-cgi was not ordered after install-bin, so a parallel make
@@ -368,8 +377,12 @@ class XymonServerPreview < Formula
     # own is there through the link.
     assert_predicate prefix/"server/ext", :symlink?
     assert_predicate prefix/"server/ext/xymonnet-again.sh", :file?
-    # So must the generated reports, or every install throws them away.
-    %w[rep snap periodic].each { |d| assert_predicate prefix/"server/www"/d, :symlink? }
+    # So must the generated reports and the host notes, or every install
+    # throws them away.
+    %w[rep snap periodic notes html].each do |d|
+      assert_predicate prefix/"server/www"/d, :symlink?
+      assert_predicate prefix/"server/www"/d, :directory?
+    end
     assert_predicate prefix/"server/etc/xymonserver.cfg", :exist?
     # The runtime directory: made at install, and the one this
     # install's xymonserver.cfg names where the build has the setting
