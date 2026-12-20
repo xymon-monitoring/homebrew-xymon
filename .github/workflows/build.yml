@@ -172,6 +172,24 @@ jobs:
         # kernel refuses because a segment already exists.
         run: tests/live-server.sh "$(brew --prefix xymon-server)" "$(brew --prefix xymon-client)"
 
+      - name: The caveats name what a preview formula left behind
+        # The formula's test block checks the notice on directories of its
+        # own; this is the caveats looking where a preview keeps its
+        # configuration. As installed, nothing; with that directory there,
+        # the directory, under the notice's first lines.
+        run: |
+          left=$(brew --prefix)/etc/xymon-preview
+          test ! -e "$left"
+          brew info "$TAP/xymon-server" > "$RUNNER_TEMP/info-alone"
+          if grep -q '^A preview formula was installed' "$RUNNER_TEMP/info-alone"; then
+            echo "a notice with no preview directory"; exit 1
+          fi
+          mkdir "$left"
+          brew info "$TAP/xymon-server" > "$RUNNER_TEMP/info-left"
+          rmdir "$left"
+          grep -A12 '^A preview formula was installed' "$RUNNER_TEMP/info-left"
+          grep -A2 '^A preview formula was installed' "$RUNNER_TEMP/info-left" | grep -qFx "  $left"
+
       - name: Demote the server as its caveats say, and keep the client
         # `brew uninstall` removes a dependency nothing needs any more, so the
         # caveats have `brew install xymon-client` run first. From the
