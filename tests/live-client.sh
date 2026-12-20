@@ -9,18 +9,21 @@
 # client role is reached here by naming a server directory that is not
 # there, as on a Mac without the server formula. That makes two
 # xymonlaunch on one machine, which the one service never does; the
-# server's own client reports under localhost (see live-server.sh), so it
-# does not touch the host this test reads.
+# server's own client reports under the server's name, `uname -n` on a new
+# install (see live-server.sh), so the client role reports under a name of
+# its own here, and the server's client does not touch the host this test
+# reads.
 #
 # First, with no server running: a server directory with no server in it
 # is refused, and the client role waits for its server and starts at the
 # limit.
 #
-# The client role starts through xymoncmd, so it
-# reports under `uname -n`; that name is registered in the server's
-# hosts.cfg first, as an administrator would, or xymond stores the report
-# and analyses nothing, silently. The negative control reads the board for
-# that host before the client runs.
+# The client role starts through xymoncmd, which reports under MACHINEDOTS
+# where the environment has it and under `uname -n` otherwise; it is set
+# here, to keep the two clients apart. That name is registered in the
+# server's hosts.cfg first, as an administrator would, or xymond stores the
+# report and analyses nothing, silently. The negative control reads the
+# board for that host before the client runs.
 #
 # Usage: tests/live-client.sh SERVER_PREFIX CLIENT_PREFIX
 #   the two kegs' opt prefixes (brew --prefix xymon-server, xymon-client).
@@ -31,7 +34,7 @@ set -u
 P=${1:?server prefix}
 C=${2:?client prefix}
 S=$P/server
-host=$(uname -n)
+host=xymon-live-client
 log=${TMPDIR:-/tmp}/xymon-live.$$
 mkdir -p "$log"
 fail=0
@@ -96,7 +99,7 @@ check "nothing of the client runs before its service starts" \
 # As xymon-client.rb's service block, with the keg's opt paths, but for the
 # server directory, which is not there: the client role. Its server answers,
 # so it does not wait.
-"$C/bin/xymonlaunch-run" "$C" "$log/no-server" "$log" &
+MACHINEDOTS=$host "$C/bin/xymonlaunch-run" "$C" "$log/no-server" "$log" &
 client_pid=$!
 check "the client's xymonlaunch stayed in the foreground" "kill -0 $client_pid"
 # clientlaunch.cfg runs the [client] task at start. Its report is a file in
