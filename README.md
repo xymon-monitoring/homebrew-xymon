@@ -125,8 +125,10 @@ brew untap xymon-monitoring/xymon
 
 ## Where things live
 
-The binaries are in the keg, under `$(brew --prefix)/opt/xymon-server/server`
-(or `opt/xymon-client`), not linked into `PATH`. Everything that must outlive
+The binaries are in the keg. The client's, `opt/xymon-client/bin`, are linked
+into `$(brew --prefix)/bin`, so `xymon`, `xymoncmd` and `xymonlaunch` are in
+`PATH` on every Mac; the server's, `opt/xymon-server/server/bin`, are not.
+Everything that must outlive
 the keg is outside it; the config, the data, the server extensions and the
 client's directories are
 reached from the keg through symlinks, the logs are written there directly:
