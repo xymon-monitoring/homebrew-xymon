@@ -2,7 +2,7 @@
 class XymonServerPreviewAT4334 < Formula
   desc "Xymon network and systems monitor (server), preview of 4.3.34"
   homepage "https://xymon.com/"
-  license "GPL-2.0-or-later"
+  license "GPL-2.0-only"
 
   # The latest published preview of Xymon 4.3.34, from
   # xymon-monitoring/xymon-experimental: main plus the pull requests left for
@@ -308,11 +308,15 @@ class XymonServerPreviewAT4334 < Formula
       user admin, password change) sit behind HTTP authentication against
         #{etc}/xymon-preview/xymonpasswd
       which nothing creates: until it exists, every /xymon-seccgi/ request fails
-      with a 500. Create it with the first user, then hand it to the web server's
-      user, which reads it and, for the user admin and password pages, rewrites it:
+      with a 500. Create it with the first user. It has to belong to the user
+      the web server runs as, which reads it and, for the user admin and
+      password pages, rewrites it. Homebrew's Apache started as above, with
+      `brew services start httpd`, runs as you, so the file you create is right:
         htpasswd -c -B #{etc}/xymon-preview/xymonpasswd admin
-        sudo chown _www #{etc}/xymon-preview/xymonpasswd && sudo chmod 600 #{etc}/xymon-preview/xymonpasswd
-      More users: the user admin page, or 'sudo -u _www htpasswd -B ... NAME'.
+        chmod 600 #{etc}/xymon-preview/xymonpasswd
+      Started with sudo, for port 80, it runs as _www: then hand the file over.
+        sudo chown _www #{etc}/xymon-preview/xymonpasswd
+      More users: the user admin page, or `htpasswd -B` as that user.
       Those two pages run htpasswd from xymonserver.cfg's PATH, which has no
       #{HOMEBREW_PREFIX}/bin: add it there for them. xymongroups is needed only
       if you uncomment AuthGroupFile in xymon-apache.conf.

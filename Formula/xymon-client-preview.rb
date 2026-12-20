@@ -2,7 +2,7 @@
 class XymonClientPreview < Formula
   desc "Xymon network and systems monitor (client only), preview of the next release"
   homepage "https://xymon.com/"
-  license "GPL-2.0-or-later"
+  license "GPL-2.0-only"
 
   # The latest published preview of the next Xymon release, from
   # xymon-monitoring/xymon-experimental: main plus the pull requests left for

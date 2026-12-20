@@ -2,7 +2,7 @@
 class XymonClientPreviewAT4334 < Formula
   desc "Xymon network and systems monitor (client only), preview of 4.3.34"
   homepage "https://xymon.com/"
-  license "GPL-2.0-or-later"
+  license "GPL-2.0-only"
 
   # The latest published preview of Xymon 4.3.34, from
   # xymon-monitoring/xymon-experimental: main plus the pull requests left for

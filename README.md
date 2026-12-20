@@ -125,8 +125,10 @@ brew untap xymon-monitoring/xymon
 
 ## Where things live
 
-The binaries are in the keg, under `$(brew --prefix)/opt/xymon-server/server`
-(or `opt/xymon-client`), not linked into `PATH`. Everything that must outlive
+The binaries are in the keg. The client's, `opt/xymon-client/bin`, are linked
+into `$(brew --prefix)/bin`, so `xymon`, `xymoncmd` and `xymonlaunch` are in
+`PATH` on every Mac; the server's, `opt/xymon-server/server/bin`, are not.
+Everything that must outlive
 the keg is outside it; the config, the data, the server extensions and the
 client's directories are
 reached from the keg through symlinks, the logs are written there directly:
@@ -224,9 +226,15 @@ helper leaves in `etc` across an upgrade: an edited file kept, with its
 commits by itself:
 
 ```sh
-brew upgrade --fetch-HEAD xymon-monitoring/xymon/xymon-server   # this formula only
-brew reinstall xymon-monitoring/xymon/xymon-server              # rebuild at the tip
+# upgrade these two only, when main has moved
+brew upgrade --fetch-HEAD xymon-monitoring/xymon/xymon-client xymon-monitoring/xymon/xymon-server
+# or rebuild them at the tip in any case
+brew reinstall xymon-monitoring/xymon/xymon-client xymon-monitoring/xymon/xymon-server
 ```
+
+Name both on a server, the client alone on a client: the server runs the
+client formula's programs for its own host, and nothing makes Homebrew keep
+the two at the same commit.
 
 `brew reinstall` takes no `--HEAD`: it reuses the install receipt, which
 already records it.

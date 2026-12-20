@@ -1,7 +1,7 @@
 class XymonClient < Formula
   desc "Xymon network and systems monitor (client only)"
   homepage "https://xymon.com/"
-  license "GPL-2.0-or-later"
+  license "GPL-2.0-only"
 
   # The latest stable release; --HEAD builds the current main instead.
   url "https://github.com/xymon-monitoring/xymon/releases/download/rel-4.3.31/xymon-4.3.31.tar.gz"
