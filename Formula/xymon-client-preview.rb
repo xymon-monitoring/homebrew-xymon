@@ -28,7 +28,7 @@ class XymonClientPreview < Formula
                  because: "they install the same tools and run the same services"
 
   # ext/, logs/ and tmp/ ship empty; keep Homebrew's Cleaner from pruning them
-  # so the keg has the paths post_install redirects out of it (below).
+  # so the keg has the paths the install redirects out of it (below).
   #   tmp  -- xymonclient.sh assembles each report in tmp/msg.<hostname>.txt;
   #     missing, every collection cycle fails and nothing is ever sent.
   #   logs -- clientlaunch.cfg tasks write their LOGFILEs here.
@@ -125,34 +125,19 @@ class XymonClientPreview < Formula
     # formula from the keg's .brew copy, where the tap's lib/ is absent.
     require_relative "../lib/xymon_etc"
     XymonEtc.persist_etc(self, prefix/"etc", etc/"xymon-client-preview")
-  end
 
-  # The client's state lives in #{var}/xymon-client-preview, not in the keg: a
-  # reinstall or a version bump replaces the keg, and would otherwise empty
-  #   ext    -- the admin's hook scripts, started from clientlaunch.cfg;
-  #   local  -- the admin's local additions;
-  #   logs   -- the tasks' logs, where the last failure is;
-  #   tmp    -- the last report and logfetch's position in each watched file.
-  # Each keg path becomes a symlink into the var tree, as the server formula
-  # does for its tmp and reports. Contents still inside a keg -- this one
-  # after `brew postinstall`, or the previous version's, which an upgrade
-  # removes only after this step -- move over first, so the first install
-  # with this formula keeps what the one before it made, and a file that is
-  # there already is kept rather than overwritten.
-  def post_install
+    # The client's state lives in #{var}/xymon-client-preview, not in the keg: a
+    # reinstall or a version bump replaces the keg, and would otherwise empty
+    #   ext    -- the admin's hook scripts, started from clientlaunch.cfg;
+    #   local  -- the admin's local additions;
+    #   logs   -- the tasks' logs, where the last failure is;
+    #   tmp    -- the last report and logfetch's position in each watched file.
+    # Each keg path becomes a symlink into the var tree: see keep_in_var in
+    # lib/xymon_etc.rb for how, and for why here and not in post_install.
+    # What the keg ships there, local/README, goes over once; a file that is
+    # there already is kept.
     state = var/"xymon-client-preview"
-    %w[ext local logs tmp].each do |d|
-      keep = state/d
-      keep.mkpath
-      indir = prefix/d
-      prefix.parent.children.map { |keg| keg/d }.each do |old|
-        next unless old.directory? && !old.symlink?
-
-        old.children.each { |c| mv c, keep/c.basename unless (keep/c.basename).exist? }
-      end
-      rm_rf indir
-      ln_sf keep, indir
-    end
+    %w[ext local logs tmp].each { |d| XymonEtc.keep_in_var(prefix/d, state/d) }
     # The launchd service logs to #{var}/log/xymon; nothing else creates that
     # dir on a client-only machine, and launchd will not create missing log
     # directories itself.

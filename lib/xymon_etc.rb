@@ -69,4 +69,33 @@ module XymonEtc
     keg_etc.rmtree
     keg_etc.parent.install_symlink dst_etc => keg_etc.basename.to_s
   end
+
+  # Keep a keg directory's contents in the var tree, and make the keg path a
+  # symlink to it, so that what Xymon and the admin write there outlives the
+  # keg, which every reinstall and version bump replaces.
+  #
+  # What the keg ships in the directory moves over. With replace it takes
+  # the place of a copy that is there, for Xymon's own code, which has to
+  # follow the version; without, a name that is there already is kept, so
+  # nothing the admin or Xymon wrote is ever overwritten or removed.
+  #
+  # Called from `install`, not from post_install, which Homebrew has
+  # deprecated: the install step may write #{var} as it may #{etc}, and
+  # these formulae are always built from source, so `install` always runs
+  # on the Mac that keeps the state.
+  def keep_in_var(keg_dir, keep, replace: false)
+    keep.mkpath
+    if keg_dir.directory? && !keg_dir.symlink?
+      keg_dir.children.each do |c|
+        dst = keep/c.basename
+        FileUtils.rm_r(dst) if replace && (dst.exist? || dst.symlink?)
+        next if dst.exist? || dst.symlink?
+
+        FileUtils.mv(c, dst)
+      end
+    end
+    FileUtils.rm_r(keg_dir) if keg_dir.exist? || keg_dir.symlink?
+    keg_dir.parent.mkpath
+    FileUtils.ln_s(keep, keg_dir)
+  end
 end

@@ -31,13 +31,13 @@ class XymonServerPreviewAT4334 < Formula
                  because: "they install the same tools and run the same services"
 
   # These runtime dirs ship empty; keep Homebrew's Cleaner from pruning them.
-  #   server/tmp -- redirected to the var tree in post_install (it holds
+  #   server/tmp -- redirected to the var tree at the end of install (it holds
   #     xymond's checkpoint), but the keg still needs the path to exist so the
   #     symlink has something to replace. Missing entirely, xymond_rrd dies
   #     every cycle ("Cannot bind to cache-control socket").
   #   server/www/{html,notes,rep,snap,wml} -- xymongen logs "Cannot read links
   #     in directory .../www/notes" and skips host notes when they are missing.
-  #     rep and snap are redirected to the var tree in post_install, like
+  #     rep and snap are redirected to the var tree the same way, like
   #     server/tmp; the keg path has to exist for the symlink to replace.
   skip_clean "server/tmp", "server/www/html", "server/www/notes", "server/www/rep",
              "server/www/snap", "server/www/wml"
@@ -141,97 +141,45 @@ class XymonServerPreviewAT4334 < Formula
     # formula from the keg's .brew copy, where the tap's lib/ is absent.
     require_relative "../lib/xymon_etc"
     XymonEtc.persist_etc(self, prefix/"server/etc", etc/"xymon-preview")
-  end
 
-  # Writable var-tree dirs are created here, not in `install`.
-  #   #{var}/xymon-preview = XYMONVAR -- RRDs, history, acks, disabled flags, status
-  #     logs. XYMONVAR bakes as prefix/data (inside the keg), so a `brew
-  #     reinstall` or version bump would wipe all collected history. Keep the
-  #     data in the persistent var tree and symlink the keg path to it so it
-  #     survives across (re)installs.
-  def post_install
-    # Repair pass for existing installs: skip_clean keeps the runtime dirs
-    # in a fresh keg, but `brew postinstall` should also restore them if
-    # they were lost on a live system. server/tmp is handled below, where it
-    # is redirected out of the keg.
-    %w[html notes wml].each { |d| (prefix/"server/www"/d).mkpath }
-    # XYMONLOGDIR and the launchd service logs live in #{var}/log/xymon,
-    # outside the keg; nothing in the keg creates it (same placement as the
-    # client formula).
+    # The state, out of the keg and into the var tree, each keg path a
+    # symlink to its place there: see keep_in_var in lib/xymon_etc.rb for
+    # how, and for why here and not in post_install.
+    # XYMONLOGDIR and the launchd service's logs, and XYMONRUNDIR where
+    # xymonserver.cfg has one: nothing else creates them, and without the
+    # second xymond runs with no pidfile ("Cannot open PID file").
     (var/"log/xymon-preview").mkpath
-    # XYMONRUNDIR, where xymonserver.cfg has one: nothing else creates it,
-    # and without it xymond runs with no pidfile ("Cannot open PID file").
     (var/"run/xymon-preview").mkpath
-
+    # XYMONVAR -- RRDs, history, acks, disabled flags, status logs -- bakes
+    # as prefix/data: inside the keg, a reinstall would wipe all of it.
     xymonvar = var/"xymon-preview"
     %w[rrd acks data disabled hist histlogs hostdata logs].each { |d| (xymonvar/d).mkpath }
-    rm_rf prefix/"data"
-    ln_sf xymonvar, prefix/"data"
-
-    # XYMONTMP the same way. It holds xymond's checkpoint, so leaving it inside
-    # the keg discards the whole status board on every install: xymond restarts
-    # with nothing, xymongen finds an empty board and regenerates no pages, and
-    # the web UI stays blank until a client reports - five minutes of nothing,
-    # plus the flap history and any live acknowledgements.
+    XymonEtc.keep_in_var(prefix/"data", xymonvar)
+    # XYMONTMP holds xymond's checkpoint: inside the keg, every install
+    # discards the whole status board, with the flap history and the live
+    # acknowledgements, and the web UI is blank until a client reports.
     xymontmp = var/"xymon-preview/tmp"
-    xymontmp.mkpath
-    rm_rf prefix/"server/tmp"
-    ln_sf xymontmp, prefix/"server/tmp"
+    XymonEtc.keep_in_var(prefix/"server/tmp", xymontmp)
+    # ext holds what xymonlaunch starts from tasks.cfg and tasks.d --
+    # xymonnet-again.sh, and every extension the admin installs there, as
+    # xymon-plugins does: inside the keg, every upgrade took them away,
+    # leaving links in tasks.d that xymonlaunch skips without a word. What
+    # this keg ships there is Xymon's code, like bin/, and replaces the copy
+    # in the var tree; everything else there is the admin's and is kept.
+    XymonEtc.keep_in_var(prefix/"server/ext", xymonvar/"ext", replace: true)
+    # The generated reports: www/rep (report.cgi), www/snap (snapshot.cgi)
+    # and www/periodic (xymonreports.sh, the periodic-* tasks) are written
+    # under XYMONWWWDIR, and inside the keg every install threw them away.
+    %w[rep snap periodic].each { |d| XymonEtc.keep_in_var(prefix/"server/www"/d, xymonvar/"www"/d) }
 
-    # The server extensions the same way: ext holds what xymonlaunch starts
-    # from tasks.cfg and tasks.d -- xymonnet-again.sh, and every extension
-    # the admin installs there, as xymon-plugins does -- and inside the keg
-    # every upgrade took them away, leaving links in tasks.d that xymonlaunch
-    # skips without a word. What this keg ships is Xymon's code, like bin/:
-    # it replaces the copy in the var tree. Everything else, the admin's,
-    # moves over from a keg that still holds it -- the previous version's,
-    # which an upgrade removes only after this step -- and what is already
-    # there is kept.
-    extkeep = xymonvar/"ext"
-    extkeep.mkpath
-    extdir = prefix/"server/ext"
-    if extdir.directory? && !extdir.symlink?
-      extdir.children.each do |c|
-        rm_rf extkeep/c.basename
-        mv c, extkeep/c.basename
-      end
-    end
-    prefix.parent.children.map { |keg| keg/"server/ext" }.each do |old|
-      next unless old.directory? && !old.symlink?
-
-      old.children.each { |c| mv c, extkeep/c.basename unless (extkeep/c.basename).exist? }
-    end
-    rm_rf extdir
-    ln_sf extkeep, extdir
-
-    # The generated reports the same way: www/rep (report.cgi), www/snap
-    # (snapshot.cgi) and www/periodic (xymonreports.sh, the periodic-* tasks)
-    # are written under XYMONWWWDIR, inside the keg, so every install threw
-    # away every report made so far. Reports still inside a keg - this one
-    # after `brew postinstall`, or the previous version's, which an upgrade
-    # removes only after this step - move over before the redirect, so the
-    # first install with this formula keeps what the one before it made.
-    %w[rep snap periodic].each do |d|
-      keep = xymonvar/"www"/d
-      keep.mkpath
-      indir = prefix/"server/www"/d
-      prefix.parent.children.map { |keg| keg/"server/www"/d }.each do |old|
-        next unless old.directory? && !old.symlink?
-
-        old.children.each { |c| mv c, keep/c.basename unless (keep/c.basename).exist? }
-      end
-      rm_rf indir
-      ln_sf keep, indir
-    end
-
-    # Re-link the CGIs. Each name in cgi-bin/cgi-secure is a hard link to
-    # server/bin/cgiwrap. install-cgi was not ordered after install-bin, so a
-    # parallel make could start linking before cgiwrap had been copied: the
-    # first names failed for want of the source, the rest succeeded once it
-    # appeared, and the loop reported success either way. history.sh and
-    # eventlog.sh - the first two - were missing from an upgraded keg and their
-    # pages 404'd. Ordered and made fatal upstream; this stays as the belt for
-    # installs made before that fix.
+    # Each name in cgi-bin/cgi-secure is a hard link to server/bin/cgiwrap.
+    # install-cgi was not ordered after install-bin, so a parallel make
+    # could start linking before cgiwrap had been copied: the first names
+    # failed for want of the source, the rest succeeded once it appeared,
+    # and the loop reported success either way. history.sh and eventlog.sh
+    # - the first two - were missing from a keg and their pages 404'd.
+    # Ordered and made fatal upstream; this stays for the releases before
+    # that, 4.3.31 among them.
     cgiwrap = prefix/"server/bin/cgiwrap"
     if cgiwrap.exist?
       {
@@ -249,17 +197,6 @@ class XymonServerPreviewAT4334 < Formula
         names.each { |n| File.link(cgiwrap, dir/n) unless (dir/n).exist? }
       end
     end
-
-    # Best-effort: graceful-reload Homebrew's httpd. The CGIs are served out of
-    # the versioned keg via the opt symlink; a reinstall swaps the keg under a
-    # running httpd, which keeps exec'ing the old (now-deleted) path until it is
-    # reloaded. `httpd -k graceful` re-resolves opt to the new keg without
-    # dropping connections. Calling the binary directly (not `brew services`)
-    # avoids deadlocking on Homebrew's lock; quiet_system never raises, so this
-    # is a no-op when Homebrew httpd is absent or not running. If you serve the
-    # CGIs with a different web server, restart it yourself after a reinstall.
-    httpd = HOMEBREW_PREFIX/"bin/httpd"
-    quiet_system httpd, "-k", "graceful" if httpd.exist?
   end
 
   # No service block: the one service of a Mac is xymon-client-preview's. Its
@@ -329,8 +266,9 @@ class XymonServerPreviewAT4334 < Formula
       After a `brew reinstall`/upgrade, restart the service:
         brew services restart xymon-client-preview@4.3.34
       CGIs are served from the versioned keg, so a running web server keeps
-      using the old path until reloaded. post_install graceful-reloads Homebrew
-      httpd automatically; if you use a different web server, reload it yourself.
+      using the old path until reloaded: reload it too. For Homebrew's Apache,
+      as the user that started it:
+        #{HOMEBREW_PREFIX}/bin/httpd -k graceful
 
       Web UI: Xymon's pages are static HTML + CGIs that need an HTTP server with
       CGI - the formula does NOT touch your web server (that's an admin choice).
@@ -433,7 +371,7 @@ class XymonServerPreviewAT4334 < Formula
     # So must the generated reports, or every install throws them away.
     %w[rep snap periodic].each { |d| assert_predicate prefix/"server/www"/d, :symlink? }
     assert_predicate prefix/"server/etc/xymonserver.cfg", :exist?
-    # The runtime directory: made by post_install, and the one this
+    # The runtime directory: made at install, and the one this
     # install's xymonserver.cfg names where the build has the setting
     # (4.3.31 has none). Read from the copy of what was shipped, since a
     # file the admin edited is kept.
@@ -443,9 +381,9 @@ class XymonServerPreviewAT4334 < Formula
     # The address of Xymon's own pages carries the port of the web server
     # the caveats set up.
     assert_includes shipped, 'XYMONWEBHOST="http://$XYMONSERVERWWWNAME:8080"'
-    # The cgiwrap hard links keg post-processing was observed dropping.
-    # post_install restores any that are missing, so these must be there
-    # after an upgrade as well as a fresh install.
+    # The cgiwrap hard links a parallel make was observed dropping. The
+    # install restores any that are missing, so these must be there after
+    # an upgrade as well as a fresh install.
     assert_predicate prefix/"cgi-bin/history.sh", :exist?
     assert_predicate prefix/"cgi-bin/eventlog.sh", :exist?
     assert_predicate prefix/"cgi-secure/useradm.sh", :exist?

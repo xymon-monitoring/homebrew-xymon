@@ -1,5 +1,6 @@
 # What XymonEtc.persist_etc leaves in #{etc} across an upgrade, for a file at
-# the top level and for one in a drop-in directory.
+# the top level and for one in a drop-in directory, and what
+# XymonEtc.keep_in_var leaves in the var tree.
 #
 #   brew ruby tests/persist-etc.rb
 #
@@ -76,6 +77,58 @@ Dir.mktmpdir("xymon-persist-etc") do |tmp|
 
   check "the keg's etc is a symlink to the persisted directory",
         (prefix/"server/etc").symlink? && (prefix/"server/etc").realpath == etc.realpath
+end
+
+# What XymonEtc.keep_in_var leaves in the var tree across an upgrade: two
+# fake kegs again, the admin's and Xymon's files written through the first
+# keg's link in between, as a running install does.
+Dir.mktmpdir("xymon-keep-in-var") do |tmp|
+  tmp = Pathname.new(tmp)
+  var = tmp/"var/xymon"
+
+  keg = lambda do |version|
+    prefix = tmp/"Cellar/xymon-server/#{version}"
+    (prefix/"server/ext").mkpath
+    (prefix/"server/ext/xymonnet-again.sh").write "# shipped #{version}\n"
+    (prefix/"data/rrd").mkpath
+    (prefix/"server/tmp").mkpath
+    prefix
+  end
+  link = lambda do |prefix|
+    XymonEtc.keep_in_var(prefix/"data", var)
+    XymonEtc.keep_in_var(prefix/"server/tmp", var/"tmp")
+    XymonEtc.keep_in_var(prefix/"server/ext", var/"ext", replace: true)
+    XymonEtc.keep_in_var(prefix/"server/www/periodic", var/"www/periodic")
+  end
+
+  first = keg.call(1)
+  link.call(first)
+  check "the keg's directory is a symlink into the var tree",
+        (first/"server/ext").symlink? && (first/"server/ext").realpath == (var/"ext").realpath
+  check "what the keg ships there is reached through it",
+        (first/"server/ext/xymonnet-again.sh").read.include?("shipped 1")
+  check "a directory the keg does not have is linked too",
+        (first/"server/www/periodic").symlink? && (var/"www/periodic").directory?
+
+  (first/"server/ext/the-admins-own.sh").write "mine\n"
+  (first/"data/rrd/host.rrd").write "history\n"
+  (first/"server/tmp/checkpoint").write "board\n"
+
+  second = keg.call(2)
+  link.call(second)
+  check "the admin's extension outlives the keg",
+        (second/"server/ext/the-admins-own.sh").read == "mine\n"
+  check "Xymon's own file there is the new keg's",
+        (second/"server/ext/xymonnet-again.sh").read.include?("shipped 2")
+  check "the data is kept, though the new keg ships the directory empty",
+        (second/"data/rrd/host.rrd").read == "history\n"
+  check "the checkpoint is kept",
+        (second/"server/tmp/checkpoint").read == "board\n"
+
+  link.call(second)
+  check "a second pass over a keg already linked changes nothing",
+        (second/"server/ext").symlink? && (var/"ext/the-admins-own.sh").file? &&
+        (var/"rrd/host.rrd").file? && !(var/"ext/ext").exist?
 end
 
 puts
