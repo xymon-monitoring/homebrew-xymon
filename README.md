@@ -225,9 +225,15 @@ helper leaves in `etc` across an upgrade: an edited file kept, with its
 commits by itself:
 
 ```sh
-brew upgrade --fetch-HEAD xymon-monitoring/xymon/xymon-server   # this formula only
-brew reinstall xymon-monitoring/xymon/xymon-server              # rebuild at the tip
+# upgrade these two only, when main has moved
+brew upgrade --fetch-HEAD xymon-monitoring/xymon/xymon-client xymon-monitoring/xymon/xymon-server
+# or rebuild them at the tip in any case
+brew reinstall xymon-monitoring/xymon/xymon-client xymon-monitoring/xymon/xymon-server
 ```
+
+Name both on a server, the client alone on a client: the server runs the
+client formula's programs for its own host, and nothing makes Homebrew keep
+the two at the same commit.
 
 `brew reinstall` takes no `--HEAD`: it reuses the install receipt, which
 already records it.
