@@ -176,7 +176,7 @@ class XymonClient < Formula
   end
 
   def caveats
-    <<~EOS
+    unread_dropins_caveat(etc/"xymon-client") + <<~EOS
       Xymon client installed under #{opt_prefix}.
       Set XYMSRV (the server address) in #{etc}/xymon-client/xymonclient.cfg, then:
         brew services start xymon-client
@@ -222,6 +222,45 @@ class XymonClient < Formula
 
         sudo sysctl net.inet.tcp.disable_access_to_stats=0
         echo net.inet.tcp.disable_access_to_stats=0 | sudo tee -a /etc/sysctl.conf
+    EOS
+  end
+
+  # The `directory` lines of the shipped configuration that the kept file
+  # of the same name lacks, as [kept file, line] pairs. Xymon reads a
+  # drop-in directory only through that line, and a file the admin edited
+  # is kept as it was: one kept from before the line existed ignores every
+  # file put in the directory, without a word. Compared by the directory
+  # named, so whether it is "optional" stays the admin's choice.
+  def unread_dropins(cfgdir)
+    dirline = /^[ \t]*(?:optional[ \t]+)?directory[ \t]+(\S+)/
+    Pathname.glob(cfgdir/".shipped/*.cfg").flat_map do |shipped|
+      kept = cfgdir/shipped.basename
+      next [] unless kept.file?
+
+      read = kept.binread.scan(dirline).flatten
+      shipped.binread.lines.map(&:strip)
+             .select { |l| (m = l.match(dirline)) && read.exclude?(m[1]) }
+             .map { |l| [kept, l] }
+    end
+  end
+
+  # What the caveats say about them, first, or nothing. The line is not
+  # added for the admin: an edited file is theirs, and a directory that
+  # starts being read can change what is monitored.
+  def unread_dropins_caveat(cfgdir)
+    missing = unread_dropins(cfgdir)
+    return "" if missing.empty?
+
+    list = missing.map { |kept, line| "  #{kept}\n    #{line}" }.join("\n")
+    <<~EOS
+      WARNING: Xymon ignores every file of a drop-in directory that the
+      configuration does not name. These files, kept as you edited them, lack
+      a line of the version this install ships:
+      #{list}
+      Look at what the directory holds, since the line starts it being read;
+      then add the line and restart the service. The shipped files are in
+      #{cfgdir}/.shipped.
+
     EOS
   end
 
@@ -291,5 +330,17 @@ class XymonClient < Formula
     assert_match "\nXYMONCLIENTHOME=#{opt_prefix}\n", "\n#{env}"
     assert_match(/^MACHINEDOTS=./, env)
     assert_match(/^SERVEROSTYPE=darwin$/, env)
+    # A kept file that lacks a `directory` line of the shipped one is named
+    # in the caveats, with the line; once it has the line, optional or not,
+    # it is not.
+    cfg = testpath/"cfg"
+    (cfg/".shipped").mkpath
+    (cfg/".shipped/a.cfg").write("X=1\noptional directory /p/a.d\n")
+    (cfg/"a.cfg").write("X=2\n")
+    assert_equal [[cfg/"a.cfg", "optional directory /p/a.d"]], unread_dropins(cfg)
+    assert_match "#{cfg}/a.cfg\n    optional directory /p/a.d\n", unread_dropins_caveat(cfg)
+    File.write(cfg/"a.cfg", "X=2\ndirectory /p/a.d\n")
+    assert_empty unread_dropins(cfg)
+    assert_empty unread_dropins_caveat(cfg)
   end
 end

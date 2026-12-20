@@ -172,6 +172,25 @@ jobs:
         # kernel refuses because a segment already exists.
         run: tests/live-server.sh "$(brew --prefix xymon-server)" "$(brew --prefix xymon-client)"
 
+      - name: The caveats name a kept xymonserver.cfg that lacks its xymonserver.d line
+        # The formula's test block checks the comparison on files of its own;
+        # this is the caveats making it on the installed configuration. As
+        # installed, no warning. With the line taken out of the kept file,
+        # as in one kept from before the line existed: the file, then the line.
+        run: |
+          cfg=$(brew --prefix)/etc/xymon/xymonserver.cfg
+          brew info "$TAP/xymon-server" > "$RUNNER_TEMP/info-complete"
+          if grep -q '^WARNING: Xymon ignores' "$RUNNER_TEMP/info-complete"; then
+            echo "a warning about a complete file"; exit 1
+          fi
+          cp "$cfg" "$RUNNER_TEMP/xymonserver.cfg"
+          grep -v 'directory .*/xymonserver\.d$' "$RUNNER_TEMP/xymonserver.cfg" > "$cfg"
+          brew info "$TAP/xymon-server" > "$RUNNER_TEMP/info-lacking"
+          cp "$RUNNER_TEMP/xymonserver.cfg" "$cfg"
+          grep -A8 '^WARNING: Xymon ignores' "$RUNNER_TEMP/info-lacking"
+          grep -A1 -Fx "  $cfg" "$RUNNER_TEMP/info-lacking" |
+            grep -q '^    optional directory .*/xymonserver\.d$'
+
       - name: Demote the server as its caveats say, and keep the client
         # `brew uninstall` removes a dependency nothing needs any more, so the
         # caveats have `brew install xymon-client` run first. From the
